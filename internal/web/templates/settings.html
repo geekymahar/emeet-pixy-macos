@@ -1,0 +1,70 @@
+{{define "content"}}
+{{if .Error}}<p class="note note-bad" role="alert">Not saved: {{.Error}}</p>{{end}}
+<form method="post" action="/settings" class="panel">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <div class="panel-head">
+    <h1>Settings</h1>
+    <p>Saved on this Mac only, in your Application Support folder.</p>
+  </div>
+
+  <div class="field">
+    <label for="automation">Automation</label>
+    <p>Master switch for automatic parking and waking.</p>
+    <div class="control"><input type="checkbox" id="automation" name="automation"{{if .C.Automation}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="smart_parking">Park when the camera is not in use</label>
+    <p>Tilts the lens down after the delay below.</p>
+    <div class="control"><input type="checkbox" id="smart_parking" name="smart_parking"{{if .C.SmartParking}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="park_timeout_seconds">Delay before parking</label>
+    <p>How long the camera must be unused first.</p>
+    <div class="control">
+      <select id="park_timeout_seconds" name="park_timeout_seconds" class="input">
+        {{range .Delays}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+        {{end}}
+      </select>
+    </div>
+  </div>
+  <div class="field">
+    <label for="auto_wake">Raise the lens when an app starts the camera</label>
+    <p>Without this, use Wake by hand.</p>
+    <div class="control"><input type="checkbox" id="auto_wake" name="auto_wake"{{if .C.AutoWake}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="restore_position">Return to the position before parking</label>
+    <p>Otherwise the lens goes to the operating position below.</p>
+    <div class="control"><input type="checkbox" id="restore_position" name="restore_position"{{if .C.RestorePosition}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="tracking_on_wake">Tracking</label>
+    <p>The camera follows you while it is in use.</p>
+    <div class="control"><input type="checkbox" id="tracking_on_wake" name="tracking_on_wake"{{if .C.TrackingOnWake}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="wake_from_privacy">Let apps end Hardware Privacy Mode</label>
+    <p>Off by default. When on, an app that starts the camera also ends Privacy Mode.</p>
+    <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="operating_tilt_degrees">Operating tilt</label>
+    <p>{{.L.OperatingTiltMin}} to {{.L.OperatingTiltMax}}. Zero is level.</p>
+    <div class="control"><input type="number" inputmode="numeric" id="operating_tilt_degrees" name="operating_tilt_degrees" class="input" value="{{.C.OperatingTilt}}" min="{{.L.OperatingTiltMin}}" max="{{.L.OperatingTiltMax}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
+  </div>
+  <div class="field">
+    <label for="operating_pan_degrees">Operating pan</label>
+    <p>-{{.L.PanLimit}} to {{.L.PanLimit}}. Zero is straight ahead.</p>
+    <div class="control"><input type="number" inputmode="numeric" id="operating_pan_degrees" name="operating_pan_degrees" class="input" value="{{.C.OperatingPan}}" min="-{{.L.PanLimit}}" max="{{.L.PanLimit}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
+  </div>
+  <div class="field">
+    <label for="park_tilt_degrees">Parked tilt</label>
+    <p>{{.L.ParkTiltMin}} to {{.L.ParkTiltMax}}. The lens is covered in this range.</p>
+    <div class="control"><input type="number" inputmode="numeric" id="park_tilt_degrees" name="park_tilt_degrees" class="input" value="{{.C.ParkTiltDegrees}}" min="{{.L.ParkTiltMin}}" max="{{.L.ParkTiltMax}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
+  </div>
+
+  <div class="form-end">
+    <button type="submit" class="btn btn-primary">Save settings</button>
+  </div>
+</form>
+{{end}}

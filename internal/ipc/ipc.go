@@ -30,6 +30,7 @@ const (
 	CmdPrivacy    = "privacy"    // needs On
 	CmdTracking   = "tracking"   // needs On
 	CmdAutomation = "automation" // needs On
+	CmdDashboard  = "dashboard"  // answers with a one-time sign-in URL
 )
 
 // Request is one command.
@@ -63,6 +64,7 @@ type Response struct {
 	OK     bool    `json:"ok"`
 	Error  string  `json:"error,omitempty"`
 	Status *Status `json:"status,omitempty"`
+	URL    string  `json:"url,omitempty"`
 }
 
 // Handler executes a request.

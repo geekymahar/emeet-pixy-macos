@@ -59,6 +59,9 @@ type Store interface {
 
 // Service owns the machine. All machine access happens on the Run goroutine.
 type Service struct {
+	// OnChange, if set before Run, is called after every state change.
+	OnChange func(from, to automation.State)
+
 	hw     Hardware
 	store  Store
 	log    *slog.Logger
@@ -142,6 +145,9 @@ func (s *Service) handle(ev automation.Event) {
 	s.mu.Unlock()
 	if before != after {
 		s.log.Info("state changed", "from", before.String(), "to", after.String())
+		if s.OnChange != nil {
+			s.OnChange(before, after)
+		}
 	}
 	for _, a := range actions {
 		a := a

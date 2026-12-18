@@ -1,0 +1,41 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Status and controls for the EMEET PIXY webcam connected to this Mac.">
+<title>{{.Title}}: PIXY for macOS</title>
+<link rel="stylesheet" href="/static/app.css">
+{{if .AutoRefresh}}<noscript><meta http-equiv="refresh" content="5"></noscript>{{end}}
+</head>
+<body>
+<header class="bar">
+  <div class="container">
+    <a class="wordmark" href="/" aria-label="PIXY for macOS, status page">PIXY for macOS</a>
+    {{if .SignedIn}}
+    <nav aria-label="Pages">
+      <a href="/"{{if eq .Page "status"}} aria-current="page"{{end}}>Status</a>
+      <a href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
+    </nav>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" class="btn btn-quiet">Sign out</button>
+    </form>
+    {{end}}
+  </div>
+</header>
+<main>
+  <div class="container stack">
+    {{if .Flash}}<p class="note {{if .FlashBad}}note-bad{{else}}note-ok{{end}}" role="status">{{.Flash}}</p>{{end}}
+    {{template "content" .}}
+  </div>
+</main>
+<footer>
+  <div class="container">
+    <span>Unofficial. Not affiliated with EMEET.</span>
+    <span>This page is served from this Mac only and loads nothing from the internet.</span>
+  </div>
+</footer>
+{{if .AutoRefresh}}<script src="/static/app.js" defer></script>{{end}}
+</body>
+</html>{{end}}

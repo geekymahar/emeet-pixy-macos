@@ -26,6 +26,7 @@ Usage:
   pixyctl privacy on|off     the camera's own hardware Privacy Mode
   pixyctl tracking on|off    AI tracking
   pixyctl automation on|off  automatic parking and waking
+  pixyctl dashboard [--print]  open the local web page, signed in
   pixyctl doctor             check the installation (safe to share)
   pixyctl version
 
@@ -101,6 +102,27 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return simple(sock, ipc.Request{Cmd: args[0], On: on}, fmt.Sprintf("%s: %s", args[0], args[1]), out, errOut)
+	case "dashboard":
+		resp, err := ipc.Call(sock, ipc.Request{Cmd: ipc.CmdDashboard})
+		if err != nil {
+			fmt.Fprintln(errOut, explain(err))
+			return 1
+		}
+		if !resp.OK || resp.URL == "" {
+			fmt.Fprintln(errOut, "Not done:", resp.Error)
+			return 1
+		}
+		// The link signs in once and expires after a minute.
+		if len(args) > 1 && args[1] == "--print" {
+			fmt.Fprintln(out, resp.URL)
+			return 0
+		}
+		if err := exec.Command("/usr/bin/open", resp.URL).Run(); err != nil {
+			fmt.Fprintln(errOut, "Could not open a browser. Use: pixyctl dashboard --print")
+			return 1
+		}
+		fmt.Fprintln(out, "Dashboard opened in your browser.")
+		return 0
 	case "doctor":
 		return doctor(sock, dir, out)
 	}

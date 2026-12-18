@@ -23,6 +23,7 @@ import (
 	"github.com/geekymahar/emeet-pixy-macos/internal/platform/darwin"
 	"github.com/geekymahar/emeet-pixy-macos/internal/privacy"
 	"github.com/geekymahar/emeet-pixy-macos/internal/service"
+	"github.com/geekymahar/emeet-pixy-macos/internal/web"
 )
 
 var version = "0.0.0-dev"
@@ -53,6 +54,51 @@ type control struct {
 	cam        *camera
 	configPath string
 	saveMu     sync.Mutex
+
+	dash *web.Server // nil when the dashboard is off
+
+	evMu   sync.Mutex
+	events []web.Event // newest first, in memory only
+}
+
+const maxEvents = 20
+
+func (c *control) record(from, to automation.State) {
+	c.evMu.Lock()
+	defer c.evMu.Unlock()
+	c.events = append([]web.Event{{Time: time.Now(), From: from.String(), To: to.String()}}, c.events...)
+	if len(c.events) > maxEvents {
+		c.events = c.events[:maxEvents]
+	}
+}
+
+// The methods below make control the dashboard's backend.
+
+func (c *control) Status() *ipc.Status             { return c.status() }
+func (c *control) Do(req ipc.Request) ipc.Response { return c.handle(req) }
+func (c *control) Config() config.Config           { return c.svc.Config() }
+
+func (c *control) Events() []web.Event {
+	c.evMu.Lock()
+	defer c.evMu.Unlock()
+	return append([]web.Event(nil), c.events...)
+}
+
+func (c *control) SetConfig(cfg config.Config) error {
+	if err := cfg.Validate(); err != nil {
+		return err
+	}
+	old := c.svc.Config()
+	c.svc.UpdateConfig(cfg)
+	if resp := c.save(cfg); !resp.OK {
+		return errors.New(resp.Error)
+	}
+	if cfg.TrackingOnWake != old.TrackingOnWake {
+		if err := c.svc.SetTracking(cfg.TrackingOnWake); err != nil {
+			return errors.New("Saved, but tracking could not be changed now: " + privacy.Sanitize(err.Error()))
+		}
+	}
+	return nil
 }
 
 func (c *control) handle(req ipc.Request) ipc.Response {
@@ -72,7 +118,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(darwin.ErrNotFound)
 		}
 		if c.svc.Status().Privacy {
-			return ipc.Response{Error: "hardware Privacy Mode is on; turn it off first (pixyctl privacy off)"}
+			return ipc.Response{Error: "Hardware Privacy Mode is on. Turn it off first."}
 		}
 		c.svc.Post(automation.Event{Kind: automation.EvManualPark})
 		return ipc.Response{OK: true}
@@ -81,7 +127,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(darwin.ErrNotFound)
 		}
 		if c.svc.Status().Privacy {
-			return ipc.Response{Error: "hardware Privacy Mode is on; wake does not override it (use pixyctl privacy off)"}
+			return ipc.Response{Error: "Hardware Privacy Mode is on and Wake does not override it. Turn it off first."}
 		}
 		c.svc.Post(automation.Event{Kind: automation.EvManualWake})
 		return ipc.Response{OK: true}
@@ -103,6 +149,15 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(err)
 		}
 		return c.save(c.svc.Config())
+	case ipc.CmdDashboard:
+		if c.dash == nil {
+			return ipc.Response{Error: "the dashboard is turned off or its port is in use"}
+		}
+		link, err := c.dash.LoginURL()
+		if err != nil {
+			return fail(err)
+		}
+		return ipc.Response{OK: true, URL: link}
 	case ipc.CmdAutomation:
 		on, bad := needOn()
 		if bad != nil {
@@ -220,6 +275,19 @@ func main() {
 	})
 
 	ctl := &control{svc: svc, cam: cam, configPath: configPath}
+	svc.OnChange = ctl.record
+	if cfg.Dashboard {
+		dash, err := web.New(ctl, cfg.DashboardPort)
+		if err == nil {
+			err = dash.Serve(ctx, log)
+		}
+		if err != nil {
+			log.Warn("dashboard not started; the service runs without it", "error", err)
+		} else {
+			ctl.dash = dash
+			log.Info("dashboard listening", "address", dash.Addr())
+		}
+	}
 	go ipc.Serve(ctx, listener, ctl.handle, log)
 
 	log.Info("pixyd started", "version", version)

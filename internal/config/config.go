@@ -36,7 +36,13 @@ type Config struct {
 	ParkTiltDegrees    int  `json:"park_tilt_degrees"`
 	OperatingPan       int  `json:"operating_pan_degrees"`
 	OperatingTilt      int  `json:"operating_tilt_degrees"`
+	// Dashboard turns the local web page on. It listens on 127.0.0.1 only.
+	Dashboard     bool `json:"dashboard"`
+	DashboardPort int  `json:"dashboard_port"`
 }
+
+// DefaultDashboardPort is the loopback port the dashboard listens on.
+const DefaultDashboardPort = 8377
 
 // Default returns the settings a new installation starts with.
 func Default() Config {
@@ -48,6 +54,8 @@ func Default() Config {
 		TrackingOnWake:     true,
 		ParkTimeoutSeconds: 10,
 		ParkTiltDegrees:    -90,
+		Dashboard:          true,
+		DashboardPort:      DefaultDashboardPort,
 	}
 }
 
@@ -74,6 +82,8 @@ func (c Config) Validate() error {
 		return fmt.Errorf("operating_tilt_degrees must be %d to %d", OperatingTiltMin, OperatingTiltMax)
 	case c.OperatingPan < -PanLimit || c.OperatingPan > PanLimit:
 		return fmt.Errorf("operating_pan_degrees must be %d to %d", -PanLimit, PanLimit)
+	case c.DashboardPort < 1024 || c.DashboardPort > 65535:
+		return errors.New("dashboard_port must be 1024 to 65535")
 	}
 	return nil
 }

@@ -35,7 +35,7 @@ It can send a fixed set of commands to the camera and read device state. It does
 - Automation raises the lens only on a camera-in-use event for the PIXY itself. If activity state is unknown, it does nothing.
 - macOS camera and microphone indicators and permission prompts are never touched.
 - The serial-number query exists in the protocol and is deliberately not implemented.
-- Security headers on every response: `Content-Security-Policy` with `default-src 'self'`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cache-Control: no-store` on dynamic pages.
+- Security headers on every response: `Content-Security-Policy` with `default-src 'none'` and `'self'` for styles and scripts, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `Cache-Control: no-store` on dynamic pages.
 
 ## Known limits
 
@@ -46,3 +46,27 @@ It can send a fixed set of commands to the camera and read device state. It does
 ## Privacy requirements for the repository
 
 Listed in `AGENTS.md`. Enforcement before the first commit: `.gitignore`, a project privacy scan (home paths, serial-like strings, UUIDs, location IDs, email addresses), Gitleaks for secrets, both as a pre-commit hook and in CI, plus a full-history scan before publication.
+
+
+## Dashboard as built (phase 3)
+
+Code: `internal/web`. Tests: `internal/web/web_test.go` (simulated) and session 5 in `docs/hardware/verification.md` (real browser).
+
+| Threat | Control | Test |
+|---|---|---|
+| Another device on the network | Listens on `127.0.0.1` only; the address is not configurable, only the port | `TestListensOnLoopbackOnly`, test 35 |
+| DNS rebinding | Host header must be `127.0.0.1:<port>` or `localhost:<port>`, on every path including static files | `TestHostHeaderIsChecked` |
+| Another user on this Mac, or a local program without the owner's rights | Pages need a session. A session starts only from a one-time link, valid for one minute, handed out over the owner-only control socket | `TestPagesNeedASession`, `TestLoginLinkWorksOnceAndCookieIsLockedDown`, `TestLoginLinkExpires` |
+| A web page in the owner's browser posting to the dashboard (CSRF) | POST needs a same-origin Origin (or Referer), `Sec-Fetch-Site: same-origin` when the browser sends it, and a per-session token; the cookie is `SameSite=Strict` and `HttpOnly` | `TestCrossSiteAndTokenlessPostsAreRefused` |
+| Changing the camera with a link or an image tag | GET never changes anything | `TestGetNeverChangesAnything` |
+| Raw device commands | Eight named actions, mapped to the same fixed command set as `pixyctl` | `TestActionsMapToTheFixedCommandSet` |
+| Script injection | `html/template` escaping; CSP `default-src 'none'` with `'self'` for styles and scripts; no inline script or style | `TestFailedActionIsShownOnce`, `TestPagesUseNoRemoteOrInlineCode`, `TestSecurityHeadersOnEveryResponse` |
+| Framing (clickjacking) | `frame-ancestors 'none'` and `X-Frame-Options: DENY` | `TestSecurityHeadersOnEveryResponse` |
+| Oversized or malformed requests | 8 KB body limit, header and read timeouts, numbers parsed and range-checked | `TestOversizedBodyIsRefused`, `TestSettingsAreValidatedAndSaved` |
+
+Known limits:
+
+- The connection is plain HTTP on loopback. A program that already runs as the owner can read the session cookie from the browser profile or ask the socket for its own link; that program could also run `pixyctl`, so the dashboard adds no new power.
+- The one-time link is passed to `/usr/bin/open` as an argument, so other processes of the same user can see it for a moment. It works once and expires after a minute.
+- Sessions live in memory for 12 hours and end when the service restarts. At most 8 sessions and 8 unused links exist at a time.
+- There is no rate limit on sign-in attempts. The token has 256 random bits.

@@ -1,0 +1,98 @@
+{{define "content"}}
+<p id="lost" class="note note-bad" role="alert" hidden>The service is not answering. This page updates when it is back.</p>
+
+<section class="panel reading" data-sig="{{.Sig}}" aria-labelledby="reading-title">
+  <div class="reading-now">
+    <h1 id="reading-title">Lens state</h1>
+    <p class="reading-value" data-tone="{{.Tone}}">{{.S.State}}</p>
+    <p class="reading-note">{{.Note}}</p>
+  </div>
+  <dl class="facts">
+    <div><dt>Camera</dt><dd>{{if .S.DeviceConnected}}{{.Model}}<small>USB {{.S.USBID}}</small>{{else}}not connected{{end}}</dd></div>
+    <div><dt>Camera in use</dt><dd>{{.InUse}}</dd></div>
+    <div><dt>Hardware Privacy Mode</dt><dd>{{if .S.HardwarePrivacy}}on{{else}}off{{end}}</dd></div>
+    <div><dt>Microphone</dt><dd>{{.Mic}}</dd></div>
+    <div><dt>Automation</dt><dd>{{if .S.Automation}}on{{else}}off{{end}}<small>{{.ParkRule}}</small></dd></div>
+    <div><dt>Control channel</dt><dd>{{.S.ControlChannel}}{{if eq .S.ControlChannel "busy"}}<small>Quit EMEET STUDIO to free it.</small>{{end}}</dd></div>
+  </dl>
+</section>
+
+<section class="panel" aria-labelledby="controls-title">
+  <div class="panel-head">
+    <h2 id="controls-title">Controls</h2>
+    {{if not .S.DeviceConnected}}<p>Connect the camera to use these controls.</p>{{end}}
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Smart Parking</h3>
+      <p>Tilts the lens to face down. The sensor stays powered and the microphone keeps working. {{if .S.HardwarePrivacy}}<span class="why">Not available while Hardware Privacy Mode is on.</span>{{end}}</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" name="do" value="park" class="btn{{if not .S.Parked}} btn-primary{{end}}"{{if not .CanMove}} disabled{{end}}>Park</button>
+      <button type="submit" name="do" value="wake" class="btn{{if .S.Parked}} btn-primary{{end}}"{{if not .CanMove}} disabled{{end}}>Wake</button>
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Hardware Privacy Mode</h3>
+      <p>The camera’s own privacy mode. It stops the picture for every app, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .S.HardwarePrivacy}}
+      <button type="submit" name="do" value="privacy-off" class="btn"{{if not .CanMode}} disabled{{end}}>Turn off</button>
+      {{else}}
+      <button type="submit" name="do" value="privacy-on" class="btn"{{if not .CanMode}} disabled{{end}}>Turn on</button>
+      {{end}}
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Tracking</h3>
+      <p>The camera follows you while it is in use. Currently {{if .S.Tracking}}preferred on{{else}}off{{end}}. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .S.Tracking}}
+      <button type="submit" name="do" value="tracking-off" class="btn"{{if not .CanMode}} disabled{{end}}>Turn off</button>
+      {{else}}
+      <button type="submit" name="do" value="tracking-on" class="btn"{{if not .CanMode}} disabled{{end}}>Turn on</button>
+      {{end}}
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Automation</h3>
+      <p>Parks the lens when no app uses the camera and raises it when one starts. Currently {{if .S.Automation}}on{{else}}paused{{end}}.</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      {{if .S.Automation}}
+      <button type="submit" name="do" value="automation-off" class="btn">Pause</button>
+      {{else}}
+      <button type="submit" name="do" value="automation-on" class="btn">Resume</button>
+      {{end}}
+    </form>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="trail-title">
+  <div class="panel-head">
+    <h2 id="trail-title">Recent changes</h2>
+    <p>State changes since the service started. Nothing is stored or sent anywhere.</p>
+  </div>
+  {{if .Events}}
+  <ol class="trail">
+    {{range .Events}}<li><time datetime="{{.ISO}}">{{.Clock}}</time><span>{{.To}} <span class="was">after {{.From}}</span></span></li>
+    {{end}}
+  </ol>
+  {{else}}
+  <p class="empty">No changes yet. Open an app that uses the camera, or press Park.</p>
+  {{end}}
+</section>
+{{end}}

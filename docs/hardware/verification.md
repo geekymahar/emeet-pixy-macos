@@ -116,6 +116,26 @@ What tests 27 to 30 changed in the design:
 - Because the firmware drops Privacy Mode when a stream starts (test 27), the service writes it again on every camera start while it is held (test 31). There is a short window, not measured, between the stream start and the second write.
 - Leaving Privacy Mode uses an idle write; a tracking write follows after the quiet period if tracking is preferred.
 
+## Session 5 (2026-12-18): the dashboard
+
+`pixyd` with the dashboard on 127.0.0.1:8377, real camera, a Chromium-based browser. The owner was not watching the lens.
+
+| # | Test | Kind | Result |
+|---|---|---|---|
+| 35 | Listening address | macOS | pass: `lsof` shows 127.0.0.1:8377 only |
+| 36 | Page without a session; wrong Host header; POST with a foreign Origin | macOS, `curl` | pass: 401, 403, 403 |
+| 37 | Sign-in link from `pixyctl dashboard --print` opened in the browser | browser | pass: redirected to the status page; the address bar no longer holds the token |
+| 38 | Requests made by the page | browser | pass: only its own stylesheets, script and `/status.json`; no console errors |
+| 39 | Park, then Wake, from the buttons | browser + hardware | pass: state went to `parked`, then `manual-override`; page reloaded by itself |
+| 40 | Delay changed to 30 seconds and saved | browser | pass: confirmation shown, status page shows the new delay |
+| 41 | Hardware Privacy Mode on, Park (refused), Privacy off, through the dashboard's POST endpoint | `curl` + hardware | pass: firmware mode read 2 after "on"; Park answered "Not done"; state left `hardware-privacy` after "off" |
+| 42 | Service stopped while the page is open | browser | pass: "The service is not answering" banner within 5 s |
+| 43 | Light mode, and a 375 px wide viewport | browser | pass: readable, no sideways scroll |
+
+A bug found by test 39 on the first try: the page sent `Referrer-Policy: no-referrer`, which makes browsers send `Origin: null` on same-origin form posts, so every button was refused by the origin check. The simulated tests had not caught it because they set the Origin header by hand. The policy is now `same-origin`.
+
+Not checked: Safari and Firefox; the page with JavaScript turned off (the fallback is a 5 s refresh); a screen reader.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
