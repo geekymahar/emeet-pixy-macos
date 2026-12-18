@@ -60,14 +60,17 @@ type Backend interface {
 }
 
 const (
-	cookieName     = "pixy_session"
-	sessionLife    = 12 * time.Hour
-	ticketLife     = time.Minute
-	maxSessions    = 8
-	maxTickets     = 8
-	maxBodyBytes   = 8 << 10
-	contentPolicy  = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
-	loopbackIPv4   = "127.0.0.1"
+	cookieName    = "pixy_session"
+	sessionLife   = 12 * time.Hour
+	ticketLife    = time.Minute
+	maxSessions   = 8
+	maxTickets    = 8
+	maxBodyBytes  = 8 << 10
+	contentPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+	loopbackIPv4  = "127.0.0.1"
+	// friendlyHost is a name for the same loopback address. Names ending in
+	// .localhost resolve to this machine without any system change.
+	friendlyHost   = "pixy.localhost"
 	loopbackByName = "localhost"
 )
 
@@ -109,6 +112,7 @@ func New(backend Backend, port int) (*Server, error) {
 		port:    port,
 		hosts: map[string]bool{
 			net.JoinHostPort(loopbackIPv4, strconv.Itoa(port)):   true,
+			net.JoinHostPort(friendlyHost, strconv.Itoa(port)):   true,
 			net.JoinHostPort(loopbackByName, strconv.Itoa(port)): true,
 		},
 		key:      key,
@@ -192,7 +196,7 @@ func (s *Server) LoginURL() (string, error) {
 		return "", errors.New("too many unused sign-in links; wait a minute")
 	}
 	s.tickets[t] = now.Add(ticketLife)
-	return "http://" + s.Addr() + "/login?t=" + t, nil
+	return "http://" + net.JoinHostPort(friendlyHost, strconv.Itoa(s.port)) + "/login?t=" + t, nil
 }
 
 func (s *Server) redeem(ticket string) bool {

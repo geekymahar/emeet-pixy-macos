@@ -108,3 +108,7 @@ Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting a
 
 - With the lens parked by Smart Parking the microphone works. It is silent for up to about 3 seconds while the lens moves down.
 - In hardware Privacy Mode the camera mutes its own microphone. That is how the camera is built; use Smart Parking when you want the lens away and the microphone on.
+
+## Dashboard address
+
+`pixyctl dashboard` opens `http://pixy.localhost:8377`. Names ending in `.localhost` point at this Mac by themselves, so nothing on the system is changed. `http://127.0.0.1:8377` works too; a sign-in belongs to the address it was made on.

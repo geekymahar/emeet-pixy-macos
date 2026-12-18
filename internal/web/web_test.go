@@ -160,7 +160,7 @@ func signedIn(t *testing.T) (*client, *fakeBackend) {
 func TestLoginLinkWorksOnceAndCookieIsLockedDown(t *testing.T) {
 	c, _ := setup(t)
 	link, _ := c.s.LoginURL()
-	if !strings.HasPrefix(link, "http://127.0.0.1:8377/login?t=") {
+	if !strings.HasPrefix(link, "http://pixy.localhost:8377/login?t=") {
 		t.Fatalf("link = %q", strings.SplitN(link, "=", 2)[0])
 	}
 	u, _ := url.Parse(link)
@@ -227,12 +227,15 @@ func TestPagesNeedASession(t *testing.T) {
 
 func TestHostHeaderIsChecked(t *testing.T) {
 	c, _ := signedIn(t)
-	for _, h := range []string{"evil.example:8377", "127.0.0.1", "127.0.0.1:9999", "203.0.113.5:8377", "localhost.evil.example:8377", "-"} {
+	for _, h := range []string{"evil.example:8377", "127.0.0.1", "127.0.0.1:9999", "203.0.113.5:8377", "localhost.evil.example:8377", "pixy.localhost:9999", "pixy.localhost.evil.example:8377", "evil.pixy.localhost:8377", "-"} {
 		for _, p := range []string{"/", "/static/app.css", "/login?t=x", "/status.json"} {
 			if w := c.do(http.MethodGet, p, nil, opts{host: h}); w.Code != http.StatusForbidden {
 				t.Errorf("Host %q GET %s: %d, want 403", h, p, w.Code)
 			}
 		}
+	}
+	if w := c.do(http.MethodGet, "/", nil, opts{host: "pixy.localhost:8377"}); w.Code != http.StatusOK {
+		t.Errorf("pixy.localhost: %d", w.Code)
 	}
 	if w := c.do(http.MethodGet, "/", nil, opts{host: "localhost:8377"}); w.Code != http.StatusOK {
 		t.Errorf("localhost: %d", w.Code)
