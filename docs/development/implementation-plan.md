@@ -87,6 +87,7 @@ Loopback only, random session token handed over by `pixyctl dashboard`, Host and
 | 2 Core service | Bridge, interfaces, state machine, config, command queue, CLI | Unit and simulated tests pass | done: state machine, bridge, config, runner, `pixyd`, control socket, `pixyctl`, sanitiser; simulated tests pass under the race detector. Logs go to stderr, or to a size-capped file with `-log-file` |
 | 3 Dashboard | Pages, capability-based controls, web security | Works locally with no remote assets | done: status and settings pages, sign-in by one-time link, Host, Origin and CSRF checks, strict CSP; tested in one browser (see verification, session 5). No diagnostics export page yet |
 | 4 macOS integration | LaunchAgent, login start, sleep and wake, replug, install and uninstall | Runs without browser or EMEET STUDIO | done except three manual checks: LaunchAgent, log file, `pixyctl service`, install and uninstall tested on hardware (verification, session 6). Sleep and wake, replug, and log out and in are not yet run on hardware |
+| 4a Framing and picture | Automatic and manual framing, lens position buttons, picture looks through the camera's own controls | Values read back on hardware | done (verification, session 7); what the picture looks like is unseen |
 | 5 Quality and security | Hardware acceptance, benchmarks, privacy and history scans | No critical issue open | not started |
 | 6 Release preparation | Binaries, checksums, docs, release notes | Release candidate ready | not started |
 | 7 Publication | Final audit, owner approval, publish | Owner says yes | not started |
@@ -100,7 +101,7 @@ Loopback only, random session token handed over by `pixyctl dashboard`, Host and
 | Firmware drops mode writes near the parked angle (upstream finding) | Tracking might not resume after wake | Order the wake sequence as tilt first, wait, then mode; re-assert once; test on hardware |
 | `GET_CUR` may report the target, not the real position | We cannot confirm arrival | Use time-based settling; ask the owner to confirm visually once |
 | Unsigned binaries trigger Gatekeeper | Harder install | Document the safe per-app approval; signing needs a paid Apple Developer account, optional and subject to approval |
-| Mode writes near the parked zone stopped the stream once | A call could lose video | Keep mode writes out of the park and wake paths; isolate in a later hardware session |
+| A mode write during a stream stopped the stream in 3 of 6 probe attempts (test 62) | A call could lose video | The service writes a mode only right after a camera start and only when the camera reports the wrong one, or when the user switches framing or privacy; the dashboard warns about switching during a call |
 
 ## Resource targets (to be measured, not assumed)
 

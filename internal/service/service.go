@@ -4,12 +4,14 @@ package service
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
+	"github.com/geekymahar/emeet-pixy-macos/internal/picture"
 )
 
 // ArcsecPerDegree converts degrees to the gimbal's unit.
@@ -37,6 +39,8 @@ type Hardware interface {
 	Mode() (uint8, error)
 	SetMode(uint8) error
 	CameraInUse() (inUse, known bool)
+	Picture(control int) (picture.Range, error)
+	SetPicture(control int, value int32) error
 }
 
 // Timing can be shortened in tests.
@@ -225,30 +229,123 @@ func (s *Service) wake() error {
 	pending := s.trackingPending
 	s.trackingPending = false
 	s.mu.Unlock()
-	if pending {
-		s.spawn(s.applyTracking)
-	}
+	s.spawn(func() { s.applyTracking(pending) })
 	return nil
 }
 
-// applyTracking writes the preferred mode (tracking or idle) once mode
+// applyTracking makes the camera's mode match the framing preference:
+// tracking for automatic framing, idle for manual. It waits until mode
 // writes are safe.
-func (s *Service) applyTracking() {
+//
+// With force it always writes. Without, it writes only when an app is
+// using the camera and the camera reports the other mode; that is the only
+// time the reading is trustworthy (see docs/hardware/verification.md,
+// tests 27 and 30).
+func (s *Service) applyTracking(force bool) {
 	s.waitModeQuiet()
 	s.mu.Lock()
 	mode := ModeIdle
 	if s.cfg.TrackingOnWake {
 		mode = ModeTracking
 	}
-	skip := s.machine.Privacy() // never leave Privacy Mode as a side effect
+	skip := s.machine.Privacy() || s.machine.Parked() // never leave Privacy Mode as a side effect
 	s.mu.Unlock()
 	if skip {
 		return
 	}
+	if !force {
+		if inUse, known := s.hw.CameraInUse(); !known || !inUse {
+			return
+		}
+		cur, err := s.hw.Mode()
+		if err != nil || cur == mode || (cur != ModeIdle && cur != ModeTracking) {
+			return
+		}
+	}
 	if err := s.hw.SetMode(mode); err != nil {
 		s.log.Warn("could not change tracking", "error", err.Error())
+		return
 	}
+	s.log.Info("framing mode written", "tracking", mode == ModeTracking, "on_request", force)
 }
+
+// PictureReading is one picture control with the value the current look asks for.
+type PictureReading struct {
+	Name   string
+	Range  picture.Range
+	Target int32
+}
+
+// PictureStatus reads every picture control the camera has.
+func (s *Service) PictureStatus() []PictureReading {
+	s.mu.Lock()
+	look := s.cfg.Picture
+	s.mu.Unlock()
+	var out []PictureReading
+	for _, c := range picture.Controls {
+		r, err := s.hw.Picture(c.ID)
+		if err != nil {
+			continue
+		}
+		out = append(out, PictureReading{Name: c.Name, Range: r, Target: picture.Target(c.ID, r, look)})
+	}
+	return out
+}
+
+// ApplyPicture writes the picture controls that differ from what the look
+// asks for. A control the camera lacks is skipped.
+func (s *Service) ApplyPicture() error {
+	s.mu.Lock()
+	look := s.cfg.Picture
+	s.mu.Unlock()
+	var first error
+	for _, c := range picture.Controls {
+		r, err := s.hw.Picture(c.ID)
+		if err != nil {
+			continue
+		}
+		if t := picture.Target(c.ID, r, look); t != r.Cur {
+			if err := s.hw.SetPicture(c.ID, t); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
+}
+
+// NudgeStep is how far one press of a direction button moves the lens.
+const NudgeStep = 5 * ArcsecPerDegree
+
+// ErrLensNotUp is returned when the lens cannot be positioned right now.
+var ErrLensNotUp = errors.New("the lens is parked or in Hardware Privacy Mode")
+
+// Nudge moves the lens by a number of steps, or to the centre when both
+// are zero. It stays inside the configured limits and out of the parked zone.
+func (s *Service) Nudge(panSteps, tiltSteps int) error {
+	s.mu.Lock()
+	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
+	s.mu.Unlock()
+	if blocked {
+		return ErrLensNotUp
+	}
+	pos, err := s.hw.Position()
+	if err != nil {
+		return err
+	}
+	target := Position{}
+	if panSteps != 0 || tiltSteps != 0 {
+		target = Position{Pan: pos.Pan + int32(panSteps)*NudgeStep, Tilt: pos.Tilt + int32(tiltSteps)*NudgeStep}
+	}
+	target.Pan = min(max(target.Pan, -config.PanLimit*ArcsecPerDegree), config.PanLimit*ArcsecPerDegree)
+	target.Tilt = min(max(target.Tilt, config.OperatingTiltMin*ArcsecPerDegree), config.OperatingTiltMax*ArcsecPerDegree)
+	if target == pos {
+		return nil
+	}
+	return s.hw.Move(target)
+}
+
+// LensPosition reads where the lens points now.
+func (s *Service) LensPosition() (Position, error) { return s.hw.Position() }
 
 // SetTracking stores the tracking preference and applies it now, or after
 // the next wake if the lens is parked. The caller persists the setting.
@@ -265,7 +362,7 @@ func (s *Service) SetTracking(on bool) error {
 	}
 	s.mu.Unlock()
 	if !later {
-		s.spawn(s.applyTracking)
+		s.spawn(func() { s.applyTracking(true) })
 	}
 	return nil
 }
@@ -326,13 +423,15 @@ func (s *Service) setPrivacy(on bool) {
 	if on {
 		mode = ModePrivacy
 	}
+	before, _ := s.hw.Mode()
 	if err := s.hw.SetMode(mode); err != nil {
 		s.log.Warn("could not change privacy mode", "on", on, "error", err.Error())
 		return
 	}
+	s.log.Info("privacy mode written", "on", on, "mode_before", int(before))
 	if !on && tracking {
 		s.markZoneMove() // start a quiet period before the tracking write
-		s.spawn(s.applyTracking)
+		s.spawn(func() { s.applyTracking(true) })
 	}
 }
 
@@ -380,12 +479,25 @@ func (s *Service) Resync() {
 	// choice: the firmware reports privacy by itself while parked, and keeps
 	// reporting it after the lens is raised until an app starts the camera.
 
+	if err := s.ApplyPicture(); err != nil {
+		s.log.Warn("could not apply picture settings", "error", err.Error())
+	}
 	s.Post(automation.Event{Kind: automation.EvConnected, Camera: s.cameraState(), Parked: parked, Privacy: held})
 }
 
 // CameraChanged re-reads camera activity after a macOS notification.
 func (s *Service) CameraChanged() {
-	s.Post(automation.Event{Kind: automation.EvCamera, Camera: s.cameraState()})
+	cam := s.cameraState()
+	s.Post(automation.Event{Kind: automation.EvCamera, Camera: cam})
+	if cam == automation.CameraInUse {
+		// An app just started the camera: make sure it frames and looks as chosen.
+		s.spawn(func() {
+			if err := s.ApplyPicture(); err != nil {
+				s.log.Warn("could not apply picture settings", "error", err.Error())
+			}
+			s.applyTracking(false)
+		})
+	}
 }
 
 func (s *Service) cameraState() automation.Camera {
@@ -403,7 +515,13 @@ func (s *Service) cameraState() automation.Camera {
 // UpdateConfig applies new settings. The caller validates and stores them.
 func (s *Service) UpdateConfig(cfg config.Config) {
 	s.mu.Lock()
+	lookChanged := s.cfg.Picture != cfg.Picture
 	s.cfg = cfg
 	s.mu.Unlock()
+	if lookChanged {
+		if err := s.ApplyPicture(); err != nil {
+			s.log.Warn("could not apply picture settings", "error", err.Error())
+		}
+	}
 	s.Post(automation.Event{Kind: automation.EvSettings, Settings: cfg.Settings()})
 }

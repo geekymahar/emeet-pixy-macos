@@ -23,7 +23,8 @@ func TestSanitize(t *testing.T) {
 		{"loopback kept", "listening on 127.0.0.1:8377", "listening on 127.0.0.1:8377"},
 		{"serial label", "Serial Number: A1B2C3D4E5", "Serial Number: <serial>"},
 		{"serial equals", `"USB Serial Number" = "ZX99887766"`, `"USB Serial Number" = "<serial>"`},
-		{"iserial", "iSerial 3 PX0012345", "iSerial 3 PX0012345"}, // index then value: see below
+		{"lsusb iserial", "  iSerial                 3 PX0012345", "  iSerial                 3 <serial>"},
+		{"lsusb iserial empty", "  iSerial                 0 ", "  iSerial                 0 "},
 		{"sn", "SN: QWERTY123456", "SN: <serial>"},
 		{"location id", "Location ID: 0x0a1b2c3d / 4", "Location ID: <id> / 4"},
 		{"registry id", "id 0x1000abcde, registered", "id <id>, registered"},
@@ -35,12 +36,6 @@ func TestSanitize(t *testing.T) {
 		{"empty", "", ""},
 	}
 	for _, c := range cases {
-		if c.name == "iserial" {
-			// "iSerial 3 <value>" is lsusb's layout: descriptor index, then the value.
-			// The index is short, so the rule does not fire on it; the value is
-			// caught only with a label directly before it. Documented limit.
-			continue
-		}
 		if got := sanitize(c.in, "", ""); got != c.want {
 			t.Errorf("%s:\n in   %q\n got  %q\n want %q", c.name, c.in, got, c.want)
 		}

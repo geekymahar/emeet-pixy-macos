@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
+	"github.com/geekymahar/emeet-pixy-macos/internal/picture"
 )
 
 // AppDirName is the folder under ~/Library/Application Support.
@@ -36,6 +37,8 @@ type Config struct {
 	ParkTiltDegrees    int  `json:"park_tilt_degrees"`
 	OperatingPan       int  `json:"operating_pan_degrees"`
 	OperatingTilt      int  `json:"operating_tilt_degrees"`
+	// Picture holds the looks applied through the camera's own picture controls.
+	Picture picture.Look `json:"picture"`
 	// Dashboard turns the local web page on. It listens on 127.0.0.1 only.
 	Dashboard     bool `json:"dashboard"`
 	DashboardPort int  `json:"dashboard_port"`

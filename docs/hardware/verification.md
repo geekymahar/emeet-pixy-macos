@@ -156,13 +156,36 @@ Measured once, under launchd, lens parked, dashboard on but no page open: 22 MB 
 
 Not run, because they need a person at the Mac: sleep and wake, unplug and replug, log out and in. The steps are in `docs/usage/install.md`. Sleep, wake and disconnect are covered by simulated tests only.
 
+## Session 7 (2026-12-18): framing, picture controls, privacy timing
+
+Real camera, Photo Booth as the app, service run from a test build. The owner was not at the camera, so nothing here says what the picture looked like.
+
+| # | Test | Result |
+|---|---|---|
+| 53 | Read the five picture controls | pass: ranges and defaults as listed in `protocol.md` |
+| 54 | Studio light and Soften on | pass: read back brightness 143, contrast 133, saturation 136, sharpness 32, backlight 2. Brightness was written at the next camera start, not at once: with no app using the camera its write did not take |
+| 55 | Looks survive an app starting the camera | pass: same values read while Photo Booth streamed |
+| 56 | Looks off | pass: all five back at their defaults (brightness again at the next camera start) |
+| 57 | `pixyctl move`, `save-position` | pass: pan -10, tilt 5 read back after two lefts and one up; centre returned to 0, 0 |
+| 58 | Framing manual / automatic while streaming | pass: mode read 0 after `framing manual`, 1 after `framing auto` |
+| 59 | Framing kept across camera starts | pass: 5 starts in manual all read mode 0, 3 starts in automatic all read mode 1; the stream ran until the app quit every time. The service wrote the mode once, about 0.3 s after the first start; later starts needed no write |
+| 60 | A mode written while no app uses the camera | does not stick: 4 of 4 times the next stream started in tracking, with the service stopped |
+| 61 | Held Privacy Mode, app starts the camera | The camera left Privacy Mode by itself each time (mode read 0). The service wrote it back 275, 292 and 284 ms after macOS reported the camera in use. For the next 22 one-second readings the mode stayed privacy. macOS kept reporting the camera as in use while Photo Booth was open |
+| 62 | Test 16 again: idle then tracking written by the probe tool during a stream | stream stopped in 3 of 6 attempts (1 of 3 with the writes 4 s after a wake, 2 of 3 with the writes 10 s after). Photo Booth did not get the camera back until restarted |
+| 63 | Dashboard: new controls | pass in one browser: Studio light toggled and showed as pressed; lens buttons disabled while parked with the reason shown; "Raising the lens." still shown after the page reloaded itself; no sideways scroll at 375 px; current-page marker readable in light mode (dark text on a light ground) |
+| 64 | Microphone input level (`pixyprobe mic-level`) | not measured: macOS showed a permission prompt, which only the owner may answer. The tool measured nothing |
+
+What tests 59, 60 and 62 mean together: a framing mode can only be set while an app is streaming, and a write in mid-stream can stop that app's video. The write the service makes itself, right after a camera start, did not stop the stream in 2 of 2 cases, and it is needed only once after a change. Switching framing by hand in the middle of a call carries the risk seen in test 62; the dashboard says so.
+
+Not seen by anyone: whether automatic framing centres a face, what the looks do to the picture, and whether an app receives any picture in the 0.3 s of test 61.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
-2. Input level meter moves while parked, and while in hardware Privacy Mode.
-3. Reproduce and isolate test 16.
-4. Tests in row 17.
-5. Does tracking move the lens out of the parked zone by itself during a long call? (Tilt stayed at 0° during 4 s of tracking with nobody in view.)
-6. How long the window in test 31 is, and whether any frame reaches the app in it.
-7. Whether tracking really starts and stops after `pixyctl tracking on/off` (needs a person in view).
-8. `pixyctl park` and `wake` with Privacy Mode off were covered by simulated tests and by the automatic cycle in session 3, but not run by hand on hardware.
+2. Microphone input level while parked and while in hardware Privacy Mode (test 64). macOS reports the microphone present and usable by apps in both states; the level itself is unmeasured.
+3. Tests in row 17.
+4. Does tracking move the lens out of the parked zone by itself during a long call?
+5. Whether a frame reaches the app in the 0.3 s before Privacy Mode is restored (test 61), and what the app shows afterwards.
+6. Whether automatic framing centres a face, and what each picture look does to the image (needs a person in view).
+7. Why a mode write in mid-stream sometimes stops the stream (test 62), and whether the same happens in apps other than Photo Booth.
+8. Sleep and wake, unplug and replug, log out and in on hardware.

@@ -67,6 +67,8 @@ typedef struct {
     uint8_t vcInterface;
     uint8_t cameraTerminal;
     bool hasPanTilt;
+    uint8_t processingUnit;
+    uint32_t puControls;
 } Uvc;
 
 static void uvcClose(Uvc *u) {
@@ -107,6 +109,10 @@ static int uvcOpen(Uvc *u) {
             u->cameraTerminal = p[3];
             // bmControls bit 11: pan/tilt absolute.
             u->hasPanTilt = p[14] >= 2 && p[0] >= 17 && (p[16] & 0x08);
+        } else if (inVC && p[1] == 0x24 && p[2] == 0x05 && p[0] >= 10) {
+            // Processing unit: bUnitID, bSourceID, wMaxMultiplier, bControlSize, bmControls.
+            u->processingUnit = p[3];
+            for (uint8_t i = 0; i < p[7] && i < 3 && 8 + i < p[0]; i++) u->puControls |= (uint32_t)p[8 + i] << (8 * i);
         }
         p += p[0];
     }
@@ -136,7 +142,7 @@ static int uvcOpen(Uvc *u) {
     return PIXY_OK;
 }
 
-enum { kSetCur = 0x01, kGetCur = 0x81, kGetMin = 0x82, kGetMax = 0x83 };
+enum { kSetCur = 0x01, kGetCur = 0x81, kGetMin = 0x82, kGetMax = 0x83, kGetDef = 0x87 };
 static const uint8_t kPanTiltAbsolute = 0x0D;
 
 // One pan/tilt control transfer on the VideoControl interface. The interface
@@ -193,6 +199,93 @@ int pixy_ptz_set(int32_t pan, int32_t tilt) {
             if (tilt < lim.tilt_min) tilt = lim.tilt_min;
             if (tilt > lim.tilt_max) tilt = lim.tilt_max;
             rc = mapIOReturn(uvcPanTilt(&u, kSetCur, &pan, &tilt));
+        }
+    }
+    uvcClose(&u);
+    return rc;
+}
+
+// ------------------------------------------------------- picture controls
+//
+// Standard UVC processing-unit controls (USB Video Class 1.5, section
+// 4.2.2.3). Each is a 2-byte value. Only the five below can be reached.
+
+typedef struct {
+    uint8_t selector; // PU control selector
+    uint8_t bit;      // bit in the unit's bmControls that says it exists
+    bool isSigned;
+} PuControl;
+
+static const PuControl kPu[PIXY_PIC_COUNT] = {
+    [PIXY_PIC_BRIGHTNESS] = {0x02, 0, true},
+    [PIXY_PIC_CONTRAST] = {0x03, 1, false},
+    [PIXY_PIC_SATURATION] = {0x07, 3, false},
+    [PIXY_PIC_SHARPNESS] = {0x08, 4, false},
+    [PIXY_PIC_BACKLIGHT] = {0x01, 8, false},
+};
+
+static IOReturn puReq(Uvc *u, uint8_t request, const PuControl *c, int32_t *v) {
+    uint8_t b[2] = {0};
+    if (request == kSetCur) OSWriteLittleInt16(b, 0, (uint16_t)*v);
+    IOUSBDevRequest r = {0};
+    r.bmRequestType = (request & 0x80) ? 0xA1 : 0x21;
+    r.bRequest = request;
+    r.wValue = (uint16_t)(c->selector << 8);
+    r.wIndex = (uint16_t)((u->processingUnit << 8) | u->vcInterface);
+    r.wLength = sizeof(b);
+    r.pData = b;
+    IOReturn kr = (*u->vc)->ControlRequest(u->vc, 0, &r);
+    if (kr == kIOReturnSuccess && request != kSetCur) {
+        uint16_t raw = OSReadLittleInt16(b, 0);
+        *v = c->isSigned ? (int32_t)(int16_t)raw : (int32_t)raw;
+    }
+    return kr;
+}
+
+static int puOpen(Uvc *u, int control, const PuControl **c) {
+    if (control < 1 || control >= PIXY_PIC_COUNT) return PIXY_ERR_ARG;
+    int rc = uvcOpen(u);
+    if (rc != PIXY_OK) return rc;
+    *c = &kPu[control];
+    if (!u->processingUnit || !(u->puControls & (1u << (*c)->bit))) {
+        uvcClose(u);
+        return PIXY_ERR_NOT_FOUND;
+    }
+    return PIXY_OK;
+}
+
+static int puRead(Uvc *u, const PuControl *c, pixy_range *out) {
+    IOReturn kr = puReq(u, kGetMin, c, &out->min);
+    if (kr == kIOReturnSuccess) kr = puReq(u, kGetMax, c, &out->max);
+    if (kr == kIOReturnSuccess) kr = puReq(u, kGetDef, c, &out->def);
+    if (kr == kIOReturnSuccess) kr = puReq(u, kGetCur, c, &out->cur);
+    return mapIOReturn(kr);
+}
+
+int pixy_picture_get(int control, pixy_range *out) {
+    Uvc u;
+    const PuControl *c = NULL;
+    int rc = puOpen(&u, control, &c);
+    if (rc != PIXY_OK) return rc;
+    rc = puRead(&u, c, out);
+    uvcClose(&u);
+    return rc;
+}
+
+int pixy_picture_set(int control, int32_t value) {
+    Uvc u;
+    const PuControl *c = NULL;
+    int rc = puOpen(&u, control, &c);
+    if (rc != PIXY_OK) return rc;
+    pixy_range r;
+    rc = puRead(&u, c, &r);
+    if (rc == PIXY_OK) {
+        if (r.min > r.max) {
+            rc = PIXY_ERR_IO; // range makes no sense: refuse to write
+        } else {
+            if (value < r.min) value = r.min;
+            if (value > r.max) value = r.max;
+            rc = mapIOReturn(puReq(&u, kSetCur, c, &value));
         }
     }
     uvcClose(&u);

@@ -98,6 +98,37 @@ func (c *Camera) Move(pan, tilt int32) error {
 	return toErr(C.pixy_ptz_set(C.int32_t(pan), C.int32_t(tilt)))
 }
 
+// Range is one picture control: current value, limits and factory default,
+// in the device's own units.
+type Range struct{ Cur, Min, Max, Def int32 }
+
+// Picture control numbers, matching bridge.h.
+const (
+	PicBrightness = int(C.PIXY_PIC_BRIGHTNESS)
+	PicContrast   = int(C.PIXY_PIC_CONTRAST)
+	PicSaturation = int(C.PIXY_PIC_SATURATION)
+	PicSharpness  = int(C.PIXY_PIC_SHARPNESS)
+	PicBacklight  = int(C.PIXY_PIC_BACKLIGHT)
+)
+
+// Picture reads one picture control. ErrNotFound means the camera lacks it.
+func (c *Camera) Picture(control int) (Range, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var r C.pixy_range
+	if err := toErr(C.pixy_picture_get(C.int(control), &r)); err != nil {
+		return Range{}, err
+	}
+	return Range{Cur: int32(r.cur), Min: int32(r.min), Max: int32(r.max), Def: int32(r.def)}, nil
+}
+
+// SetPicture writes one picture control, clamped to the device range.
+func (c *Camera) SetPicture(control int, value int32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return toErr(C.pixy_picture_set(C.int(control), C.int32_t(value)))
+}
+
 // Mode reads the camera mode: 0 idle, 1 tracking, 2 privacy, 3 standby.
 func (c *Camera) Mode() (uint8, error) {
 	c.mu.Lock()

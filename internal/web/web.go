@@ -72,10 +72,16 @@ const (
 )
 
 type session struct {
-	expires  time.Time
-	flash    string
-	flashBad bool
+	expires    time.Time
+	flash      string
+	flashBad   bool
+	flashUntil time.Time
 }
+
+// flashLife is how long a confirmation stays on the page. It is a time and
+// not "one page view" because the status page reloads itself when the state
+// changes, which would otherwise swallow the message before it is read.
+const flashLife = 6 * time.Second
 
 // Server is the dashboard.
 type Server struct {
@@ -254,7 +260,7 @@ func (s *Server) setFlash(id, text string, bad bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if sess, ok := s.sessions[id]; ok {
-		sess.flash, sess.flashBad = text, bad
+		sess.flash, sess.flashBad, sess.flashUntil = text, bad, s.now().Add(flashLife)
 	}
 }
 
@@ -265,8 +271,10 @@ func (s *Server) takeFlash(id string) (string, bool) {
 	if !ok {
 		return "", false
 	}
+	if s.now().After(sess.flashUntil) {
+		sess.flash, sess.flashBad = "", false
+	}
 	text, bad := sess.flash, sess.flashBad
-	sess.flash, sess.flashBad = "", false
 	return text, bad
 }
 
@@ -487,6 +495,7 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	d["ParkRule"] = rule
 	d["CanMove"] = st.DeviceConnected && !st.HardwarePrivacy
 	d["CanMode"] = st.DeviceConnected && st.ControlChannel == "ok"
+	d["CanNudge"] = st.DeviceConnected && !st.Parked && !st.HardwarePrivacy
 	var events []eventView
 	for _, e := range s.backend.Events() {
 		events = append(events, eventView{e.Time.Format(time.RFC3339), e.Time.Format("15:04:05"), e.From, e.To})
@@ -503,10 +512,22 @@ var actions = map[string]struct {
 	"wake":           {ipc.Request{Cmd: ipc.CmdWake}, "Raising the lens."},
 	"privacy-on":     {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(true)}, "Turning Hardware Privacy Mode on. This can take a few seconds."},
 	"privacy-off":    {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(false)}, "Turning Hardware Privacy Mode off. This can take a few seconds."},
-	"tracking-on":    {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(true)}, "Tracking turned on."},
-	"tracking-off":   {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(false)}, "Tracking turned off."},
 	"automation-on":  {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(true)}, "Automation resumed."},
 	"automation-off": {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(false)}, "Automation paused."},
+	"framing-auto":   {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(true)}, "Automatic framing on. The camera looks for your face when an app uses it."},
+	"framing-manual": {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(false)}, "Manual framing on. The lens stays where you put it."},
+	"move-left":      {ipc.Request{Cmd: ipc.CmdMove, Arg: "left"}, "Lens moved left."},
+	"move-right":     {ipc.Request{Cmd: ipc.CmdMove, Arg: "right"}, "Lens moved right."},
+	"move-up":        {ipc.Request{Cmd: ipc.CmdMove, Arg: "up"}, "Lens moved up."},
+	"move-down":      {ipc.Request{Cmd: ipc.CmdMove, Arg: "down"}, "Lens moved down."},
+	"move-center":    {ipc.Request{Cmd: ipc.CmdMove, Arg: "center"}, "Lens centred."},
+	"save-position":  {ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake."},
+	"brighter-on":    {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(true)}, "Brighter picture on."},
+	"brighter-off":   {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(false)}, "Brighter picture off."},
+	"studio-on":      {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(true)}, "Studio light on."},
+	"studio-off":     {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(false)}, "Studio light off."},
+	"soft-on":        {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(true)}, "Soften on."},
+	"soft-off":       {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(false)}, "Soften off."},
 }
 
 func ptr(b bool) *bool { return &b }

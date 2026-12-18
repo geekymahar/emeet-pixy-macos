@@ -564,6 +564,70 @@ static int cmdWatch(double seconds) {
     return 0;
 }
 
+// ------------------------------------------------------------- mic level
+//
+// Measures the input level of the camera's microphone for a few seconds and
+// prints two numbers. No sample is stored, written or sent anywhere. macOS
+// asks for microphone permission for the app that runs this tool; without
+// it the system delivers silence and the tool says so.
+
+static float gMicPeak;
+static double gMicSumSq;
+static uint64_t gMicSamples;
+
+static OSStatus micProc(AudioObjectID dev, const AudioTimeStamp *now, const AudioBufferList *in,
+                        const AudioTimeStamp *inTime, AudioBufferList *out, const AudioTimeStamp *outTime, void *ctx) {
+    for (UInt32 b = 0; in && b < in->mNumberBuffers; b++) {
+        const float *x = (const float *)in->mBuffers[b].mData;
+        UInt32 n = in->mBuffers[b].mDataByteSize / sizeof(float);
+        for (UInt32 i = 0; x && i < n; i++) {
+            float a = fabsf(x[i]);
+            if (a > gMicPeak) gMicPeak = a;
+            gMicSumSq += (double)x[i] * x[i];
+        }
+        gMicSamples += n;
+    }
+    return noErr;
+}
+
+static int cmdMicLevel(double seconds) {
+    AudioObjectID mic = audioFindPixy();
+    if (!mic) {
+        printf("mic-level: microphone not found\n");
+        return 1;
+    }
+    AudioObjectPropertyAddress fa = {kAudioDevicePropertyStreamFormat, kAudioObjectPropertyScopeInput, kAudioObjectPropertyElementMain};
+    AudioStreamBasicDescription fmt = {0};
+    UInt32 size = sizeof(fmt);
+    if (AudioObjectGetPropertyData(mic, &fa, 0, NULL, &size, &fmt) != noErr ||
+        fmt.mFormatID != kAudioFormatLinearPCM || !(fmt.mFormatFlags & kAudioFormatFlagIsFloat) || fmt.mBitsPerChannel != 32) {
+        printf("mic-level: input format is not 32-bit float PCM; not measured\n");
+        return 1;
+    }
+    AudioDeviceIOProcID proc = NULL;
+    if (AudioDeviceCreateIOProcID(mic, micProc, NULL, &proc) != noErr || AudioDeviceStart(mic, proc) != noErr) {
+        printf("mic-level: could not start input\n");
+        return 1;
+    }
+    if (seconds < 1) seconds = 1;
+    if (seconds > 10) seconds = 10;
+    [NSThread sleepForTimeInterval:seconds];
+    AudioDeviceStop(mic, proc);
+    AudioDeviceDestroyIOProcID(mic, proc);
+    if (gMicSamples == 0) {
+        printf("mic-level: no audio delivered in %.0f s\n", seconds);
+        return 1;
+    }
+    double rms = sqrt(gMicSumSq / (double)gMicSamples);
+    if (gMicPeak == 0) {
+        printf("mic-level: %llu samples, all exactly zero (no microphone permission, or the input is muted)\n", gMicSamples);
+        return 2;
+    }
+    printf("mic-level: %.0f s, %.0f Hz, %llu samples, peak %.1f dBFS, rms %.1f dBFS\n", seconds, fmt.mSampleRate, gMicSamples,
+           20 * log10(gMicPeak), 20 * log10(rms));
+    return 0;
+}
+
 int main(int argc, const char **argv) {
     @autoreleasepool {
         setvbuf(stdout, NULL, _IOLBF, 0);
@@ -576,6 +640,7 @@ int main(int argc, const char **argv) {
             return 0;
         }
         if (argc >= 3 && !strcmp(argv[1], "watch")) return cmdWatch(atof(argv[2]));
+        if (argc >= 3 && !strcmp(argv[1], "mic-level")) return cmdMicLevel(atof(argv[2]));
         fprintf(stderr,
                 "pixyprobe - EMEET PIXY hardware feasibility probe (read the header for safety rules)\n"
                 "  info                     sanitised summary of HID, UVC, camera and microphone\n"
@@ -583,6 +648,7 @@ int main(int argc, const char **argv) {
                 "  mode idle|tracking|privacy\n"
                 "  ptz get | ptz set <pan deg|keep> <tilt deg|keep>\n"
                 "  mic                      microphone presence\n"
+                "  mic-level <seconds>      measure microphone input level (1-10 s); stores nothing\n"
                 "  watch <seconds>          print camera-in-use and microphone changes as they happen\n");
         return 64;
     }

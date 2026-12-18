@@ -59,8 +59,8 @@ Code: `internal/web`. Tests: `internal/web/web_test.go` (simulated) and session 
 | Another user on this Mac, or a local program without the owner's rights | Pages need a session. A session starts only from a one-time link, valid for one minute, handed out over the owner-only control socket | `TestPagesNeedASession`, `TestLoginLinkWorksOnceAndCookieIsLockedDown`, `TestLoginLinkExpires` |
 | A web page in the owner's browser posting to the dashboard (CSRF) | POST needs a same-origin Origin (or Referer), `Sec-Fetch-Site: same-origin` when the browser sends it, and a per-session token; the cookie is `SameSite=Strict` and `HttpOnly` | `TestCrossSiteAndTokenlessPostsAreRefused` |
 | Changing the camera with a link or an image tag | GET never changes anything | `TestGetNeverChangesAnything` |
-| Raw device commands | Eight named actions, mapped to the same fixed command set as `pixyctl` | `TestActionsMapToTheFixedCommandSet` |
-| Script injection | `html/template` escaping; CSP `default-src 'none'` with `'self'` for styles and scripts; no inline script or style | `TestFailedActionIsShownOnce`, `TestPagesUseNoRemoteOrInlineCode`, `TestSecurityHeadersOnEveryResponse` |
+| Raw device commands | A fixed list of named actions, mapped to the same fixed command set as `pixyctl` | `TestActionsMapToTheFixedCommandSet` |
+| Script injection | `html/template` escaping; CSP `default-src 'none'` with `'self'` for styles and scripts; no inline script or style | `TestActionMessageSurvivesAutoReloadThenExpires`, `TestPagesUseNoRemoteOrInlineCode`, `TestSecurityHeadersOnEveryResponse` |
 | Framing (clickjacking) | `frame-ancestors 'none'` and `X-Frame-Options: DENY` | `TestSecurityHeadersOnEveryResponse` |
 | Oversized or malformed requests | 8 KB body limit, header and read timeouts, numbers parsed and range-checked | `TestOversizedBodyIsRefused`, `TestSettingsAreValidatedAndSaved` |
 
@@ -70,3 +70,10 @@ Known limits:
 - The one-time link is passed to `/usr/bin/open` as an argument, so other processes of the same user can see it for a moment. It works once and expires after a minute.
 - Sessions live in memory for 12 hours and end when the service restarts. At most 8 sessions and 8 unused links exist at a time.
 - There is no rate limit on sign-in attempts. The token has 256 random bits.
+
+## Picture controls and lens buttons (added with session 7)
+
+- The bridge can reach five UVC processing-unit controls by number, not by selector byte; an unknown number is refused. Values are clamped to the range the camera reports. Sources are in `docs/hardware/protocol.md`.
+- Lens buttons move 5 degrees per press inside the configured pan and tilt limits, never into the parked zone, and are refused while parked or in hardware Privacy Mode.
+- Picture looks change settings inside the camera. The service still opens no video or audio session, so it cannot see a face; real retouching or background effects would need a virtual camera (a system extension), which this project does not install.
+- `pixyprobe mic-level` is a test tool, not part of the service. It opens the microphone for at most 10 s, prints two level numbers and stores nothing.

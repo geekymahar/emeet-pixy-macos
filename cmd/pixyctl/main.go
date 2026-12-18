@@ -9,6 +9,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
+	"strings"
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
 	"github.com/geekymahar/emeet-pixy-macos/internal/ipc"
@@ -24,7 +26,15 @@ Usage:
   pixyctl park               Smart Parking: tilt the lens down now
   pixyctl wake               raise the lens to its operating position
   pixyctl privacy on|off     the camera's own hardware Privacy Mode
-  pixyctl tracking on|off    AI tracking
+  pixyctl framing auto|manual
+                             auto: the camera finds your face and keeps it centred
+                             manual: the lens stays where you put it
+  pixyctl move left|right|up|down|center
+                             move the lens 5 degrees (for manual framing)
+  pixyctl save-position      use the current lens position after every wake
+  pixyctl look brighter|studio|soft on|off
+                             picture looks, done by the camera itself
+  pixyctl picture            show the camera's picture controls
   pixyctl automation on|off  automatic parking and waking
   pixyctl dashboard [--print]  open the local web page, signed in
   pixyctl service install|uninstall|start|stop|restart|status
@@ -98,6 +108,42 @@ func run(args []string, out, errOut io.Writer) int {
 	case "park", "wake":
 		return simple(sock, ipc.Request{Cmd: args[0]}, map[string]string{
 			"park": "Parking the lens.", "wake": "Raising the lens."}[args[0]], out, errOut)
+	case "framing":
+		if len(args) != 2 || (args[1] != "auto" && args[1] != "manual") {
+			fmt.Fprintln(errOut, "usage: pixyctl framing auto|manual")
+			return 2
+		}
+		auto := args[1] == "auto"
+		return simple(sock, ipc.Request{Cmd: ipc.CmdTracking, On: &auto}, "framing: "+args[1], out, errOut)
+	case "move":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "usage: pixyctl move left|right|up|down|center")
+			return 2
+		}
+		return simple(sock, ipc.Request{Cmd: ipc.CmdMove, Arg: args[1]}, "Lens moved.", out, errOut)
+	case "save-position":
+		return simple(sock, ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake.", out, errOut)
+	case "look":
+		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
+			fmt.Fprintln(errOut, "usage: pixyctl look brighter|studio|soft on|off")
+			return 2
+		}
+		on := args[2] == "on"
+		return simple(sock, ipc.Request{Cmd: ipc.CmdLook, Arg: args[1], On: &on}, fmt.Sprintf("look %s: %s", args[1], args[2]), out, errOut)
+	case "picture":
+		resp, err := ipc.Call(sock, ipc.Request{Cmd: ipc.CmdPicture})
+		if err != nil {
+			fmt.Fprintln(errOut, explain(err))
+			return 1
+		}
+		if len(resp.Picture) == 0 {
+			fmt.Fprintln(out, "The camera reports no picture controls (or is not connected).")
+			return 0
+		}
+		for _, p := range resp.Picture {
+			fmt.Fprintf(out, "%-11s now %4d   wanted %4d   range %d to %d   default %d\n", p.Name, p.Current, p.Target, p.Min, p.Max, p.Default)
+		}
+		return 0
 	case "privacy", "tracking", "automation":
 		on, ok := onOff()
 		if !ok {
@@ -218,7 +264,25 @@ func printStatus(out io.Writer, st *ipc.Status) {
 		timeout = "never"
 	}
 	row("Smart Parking", onOffText(st.SmartParking)+", after "+timeout)
-	row("Tracking preferred", yesNo(st.Tracking))
+	framing := "manual (lens stays where you put it)"
+	if st.Tracking {
+		framing = "automatic (camera centres your face)"
+	}
+	row("Framing", framing)
+	if st.PositionKnown {
+		row("Lens position", fmt.Sprintf("pan %d, tilt %d degrees", st.PanDegrees, st.TiltDegrees))
+	}
+	looks := []string{}
+	for name, on := range map[string]bool{"brighter": st.Brighter, "studio light": st.StudioLight, "soften": st.Soften} {
+		if on {
+			looks = append(looks, name)
+		}
+	}
+	sort.Strings(looks)
+	if len(looks) == 0 {
+		looks = []string{"none"}
+	}
+	row("Picture looks", strings.Join(looks, ", "))
 	ch := map[string]string{
 		"ok":          "ok",
 		"busy":        "busy: another app holds it (quit EMEET STUDIO)",

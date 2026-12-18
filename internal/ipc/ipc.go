@@ -31,12 +31,27 @@ const (
 	CmdTracking   = "tracking"   // needs On
 	CmdAutomation = "automation" // needs On
 	CmdDashboard  = "dashboard"  // answers with a one-time sign-in URL
+	CmdMove       = "move"       // Arg: left, right, up, down, center
+	CmdSavePos    = "save-position"
+	CmdLook       = "look"    // Arg: brighter, studio, soft; needs On
+	CmdPicture    = "picture" // answers with the picture controls
 )
 
 // Request is one command.
 type Request struct {
 	Cmd string `json:"cmd"`
 	On  *bool  `json:"on,omitempty"`
+	Arg string `json:"arg,omitempty"`
+}
+
+// PictureControl is one camera picture control, in the camera's units.
+type PictureControl struct {
+	Name    string `json:"name"`
+	Current int32  `json:"current"`
+	Min     int32  `json:"min"`
+	Max     int32  `json:"max"`
+	Default int32  `json:"default"`
+	Target  int32  `json:"target"`
 }
 
 // Status describes the service and the camera. It holds no serial number
@@ -57,14 +72,23 @@ type Status struct {
 	SmartParking       bool   `json:"smart_parking"`
 	Tracking           bool   `json:"tracking_preferred"`
 	ParkTimeoutSeconds int    `json:"park_timeout_seconds"`
+	// Lens position in whole degrees, when it could be read.
+	PositionKnown bool `json:"position_known"`
+	PanDegrees    int  `json:"pan_degrees"`
+	TiltDegrees   int  `json:"tilt_degrees"`
+	// Picture looks that are switched on.
+	Brighter    bool `json:"look_brighter"`
+	StudioLight bool `json:"look_studio_light"`
+	Soften      bool `json:"look_soften"`
 }
 
 // Response answers one request.
 type Response struct {
-	OK     bool    `json:"ok"`
-	Error  string  `json:"error,omitempty"`
-	Status *Status `json:"status,omitempty"`
-	URL    string  `json:"url,omitempty"`
+	OK      bool             `json:"ok"`
+	Error   string           `json:"error,omitempty"`
+	Status  *Status          `json:"status,omitempty"`
+	URL     string           `json:"url,omitempty"`
+	Picture []PictureControl `json:"picture,omitempty"`
 }
 
 // Handler executes a request.

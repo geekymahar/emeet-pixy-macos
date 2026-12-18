@@ -11,6 +11,7 @@ import (
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
+	"github.com/geekymahar/emeet-pixy-macos/internal/picture"
 )
 
 // Simulated integration tests: a fake camera stands in for the hardware.
@@ -28,6 +29,28 @@ type fakeCamera struct {
 	modeSets  []uint8
 	modeTimes []time.Time
 	moveTimes []time.Time
+	pic       map[int]picture.Range
+	picSets   int
+}
+
+func (f *fakeCamera) Picture(c int) (picture.Range, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r, ok := f.pic[c]
+	if !ok {
+		return picture.Range{}, errors.New("not present")
+	}
+	return r, nil
+}
+
+func (f *fakeCamera) SetPicture(c int, v int32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := f.pic[c]
+	r.Cur = v
+	f.pic[c] = r
+	f.picSets++
+	return nil
 }
 
 func (f *fakeCamera) Present() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.present }
@@ -425,5 +448,138 @@ func TestSetTrackingWhileParkedWaitsForWake(t *testing.T) {
 	waitState(t, s, automation.Active)
 	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeIdle {
 		t.Fatalf("mode writes after wake = %v, want [0]", got)
+	}
+}
+
+func fullPicture() map[int]picture.Range {
+	m := map[int]picture.Range{}
+	for _, c := range picture.Controls {
+		m[c.ID] = picture.Range{Cur: 128, Min: 0, Max: 255, Def: 128}
+	}
+	m[picture.Backlight] = picture.Range{Cur: 1, Min: 1, Max: 2, Def: 1}
+	return m
+}
+
+func TestPictureLookIsAppliedAndRemoved(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1, pic: fullPicture()}
+	cfg := quickConfig()
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if cam.picSets != 0 {
+		t.Fatalf("%d picture writes although nothing differs from the defaults", cam.picSets)
+	}
+	cfg.Picture = picture.Look{StudioLight: true, Soften: true}
+	s.UpdateConfig(cfg)
+	st := s.PictureStatus()
+	if len(st) != 5 {
+		t.Fatalf("%d controls reported", len(st))
+	}
+	for _, r := range st {
+		if r.Range.Cur != r.Target {
+			t.Errorf("%s is %d, look asks for %d", r.Name, r.Range.Cur, r.Target)
+		}
+	}
+	if cam.pic[picture.Brightness].Cur <= 128 || cam.pic[picture.Sharpness].Cur >= 128 || cam.pic[picture.Backlight].Cur != 2 {
+		t.Fatalf("look not applied: %+v", cam.pic)
+	}
+	before := cam.picSets
+	_ = s.ApplyPicture()
+	if cam.picSets != before {
+		t.Fatal("values were written again although they already match")
+	}
+	cfg.Picture = picture.Look{}
+	s.UpdateConfig(cfg)
+	for id, r := range cam.pic {
+		if r.Cur != r.Def {
+			t.Errorf("control %d left at %d after the look was removed", id, r.Cur)
+		}
+	}
+}
+
+func TestCameraWithoutPictureControlsStillWorks(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1}
+	cfg := quickConfig()
+	cfg.Picture = picture.Look{Brighter: true}
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if len(s.PictureStatus()) != 0 || s.ApplyPicture() != nil {
+		t.Fatal("missing controls are not skipped quietly")
+	}
+}
+
+func TestTrackingIsCorrectedWhenAnAppStartsTheCamera(t *testing.T) {
+	// The camera reports idle although automatic framing is chosen.
+	cam := &fakeCamera{present: true, known: true, mode: ModeIdle}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Idle)
+	cam.setInUse(true)
+	s.CameraChanged()
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeTracking {
+		t.Fatalf("mode writes = %v, want [1]", got)
+	}
+	// Already right: nothing more is written.
+	cam.setInUse(false)
+	s.CameraChanged()
+	cam.setInUse(true)
+	s.CameraChanged()
+	time.Sleep(fast.ModeQuiet + 40*time.Millisecond)
+	if got := modeSets(cam); len(got) != 1 {
+		t.Fatalf("mode written again: %v", got)
+	}
+}
+
+func TestNudgeMovesInStepsAndStaysInLimits(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.Nudge(1, -1); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := cam.Position(); p != (Position{Pan: NudgeStep, Tilt: -NudgeStep}) {
+		t.Fatalf("position = %+v", p)
+	}
+	for i := 0; i < 60; i++ {
+		_ = s.Nudge(1, -1)
+	}
+	p, _ := cam.Position()
+	if p.Pan != config.PanLimit*ArcsecPerDegree || p.Tilt != config.OperatingTiltMin*ArcsecPerDegree {
+		t.Fatalf("limits not held: %+v", p)
+	}
+	if p.Tilt <= ParkZoneTilt {
+		t.Fatal("nudging reached the parked zone")
+	}
+	if err := s.Nudge(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := cam.Position(); p != (Position{}) {
+		t.Fatalf("centre = %+v", p)
+	}
+}
+
+func TestNudgeIsRefusedWhenParkedOrPrivate(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: 2, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	if err := s.Nudge(1, 0); !errors.Is(err, ErrLensNotUp) {
+		t.Fatalf("parked: err = %v", err)
+	}
+	cam2 := &fakeCamera{present: true, known: true, mode: 2}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s2, _ := start(t, cam2, cfg, config.State{PrivacyHeld: true})
+	s2.Resync()
+	waitState(t, s2, automation.HardwarePrivacy)
+	if err := s2.Nudge(1, 0); !errors.Is(err, ErrLensNotUp) {
+		t.Fatalf("privacy: err = %v", err)
+	}
+	if _, n := cam2.lastMove(); n != 0 {
+		t.Fatal("lens moved in Privacy Mode")
 	}
 }

@@ -37,6 +37,8 @@ var rules = []rule{
 	// Serial numbers written as "serial: X", "Serial Number = X", "SN: X".
 	// A separator is required, so prose such as "serial numbers" is left alone.
 	{regexp.MustCompile(`(?i)\b(i?serial(?:[ _-]?(?:number|no|num))?|s/?n)(["']?\s*[:=#]\s*["']?)[A-Za-z0-9][A-Za-z0-9_-]{3,}`), "$1$2<serial>"},
+	// lsusb layout: "iSerial  3 VALUE" (label, descriptor index, value).
+	{regexp.MustCompile(`(?i)\b(iSerial\s+\d+\s+)\S+`), "$1<serial>"},
 	// USB location IDs and IORegistry entry IDs: 0x followed by 8 or more hex digits.
 	{regexp.MustCompile(`(?i)\b0x[0-9a-f]{8,16}\b`), "<id>"},
 	// IORegistry names carry the location: the device name, an at sign, then 8 hex digits.

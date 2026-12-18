@@ -305,7 +305,7 @@ func TestActionsMapToTheFixedCommandSet(t *testing.T) {
 			t.Fatalf("%s: %d", name, w.Code)
 		}
 		got := b.done[len(b.done)-1]
-		if got.Cmd != a.req.Cmd || (a.req.On != nil) != (got.On != nil) || (got.On != nil && *got.On != *a.req.On) {
+		if got.Cmd != a.req.Cmd || got.Arg != a.req.Arg || (a.req.On != nil) != (got.On != nil) || (got.On != nil && *got.On != *a.req.On) {
 			t.Errorf("%s sent %+v", name, got)
 		}
 	}
@@ -321,16 +321,22 @@ func TestActionsMapToTheFixedCommandSet(t *testing.T) {
 	}
 }
 
-func TestFailedActionIsShownOnce(t *testing.T) {
+func TestActionMessageSurvivesAutoReloadThenExpires(t *testing.T) {
 	c, b := signedIn(t)
+	now := time.Now()
+	c.s.now = func() time.Time { return now }
 	b.fail = "hardware Privacy Mode is on <script>"
 	c.do(http.MethodPost, "/action", url.Values{"do": {"park"}, "csrf": {c.csrf()}}, opts{})
-	body := c.get("/").Body.String()
-	if !strings.Contains(body, "Not done: hardware Privacy Mode is on &lt;script&gt;") {
-		t.Fatal("failure not shown, or not escaped")
+	want := "Not done: hardware Privacy Mode is on &lt;script&gt;"
+	// The page reloads itself on a state change; the message must still be there.
+	for i := 0; i < 3; i++ {
+		if !strings.Contains(c.get("/").Body.String(), want) {
+			t.Fatalf("view %d: failure not shown, or not escaped", i+1)
+		}
 	}
+	now = now.Add(flashLife + time.Second)
 	if strings.Contains(c.get("/").Body.String(), "Not done") {
-		t.Fatal("message shown twice")
+		t.Fatal("message still shown after it expired")
 	}
 }
 
@@ -409,16 +415,16 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	b.status.ControlChannel = "busy"
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if strings.Count(body, "disabled") != 2 || !strings.Contains(body, "Quit EMEET STUDIO") {
-		t.Errorf("busy channel: want privacy and tracking disabled with a reason; disabled count %d", strings.Count(body, "disabled"))
+	if strings.Count(body, "disabled") != 3 || !strings.Contains(body, "Quit EMEET STUDIO") {
+		t.Errorf("busy channel: want privacy and the two framing buttons disabled with a reason; disabled count %d", strings.Count(body, "disabled"))
 	}
 
 	b.mu.Lock()
 	b.status = ipc.Status{State: "disconnected", Camera: "unknown", ControlChannel: "unavailable"}
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if !strings.Contains(body, "Connect the camera") || strings.Count(body, "disabled") != 4 {
-		t.Errorf("no camera: want 4 disabled controls, got %d", strings.Count(body, "disabled"))
+	if !strings.Contains(body, "Connect the camera") || strings.Count(body, "disabled") != 14 {
+		t.Errorf("no camera: want all 14 controls disabled, got %d", strings.Count(body, "disabled"))
 	}
 
 	b.mu.Lock()

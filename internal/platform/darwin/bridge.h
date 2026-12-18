@@ -40,6 +40,22 @@ int pixy_present(int *product_id);
 int pixy_ptz_get(pixy_ptz *out);
 int pixy_ptz_set(int32_t pan, int32_t tilt); // clamped to the device limits
 
+// Picture controls of the standard UVC processing unit. Values are the
+// device's own units; the range and the factory default come from the device.
+enum {
+    PIXY_PIC_BRIGHTNESS = 1,
+    PIXY_PIC_CONTRAST = 2,
+    PIXY_PIC_SATURATION = 3,
+    PIXY_PIC_SHARPNESS = 4,
+    PIXY_PIC_BACKLIGHT = 5, // backlight compensation
+    PIXY_PIC_COUNT = 6,
+};
+typedef struct {
+    int32_t cur, min, max, def;
+} pixy_range;
+int pixy_picture_get(int control, pixy_range *out); // PIXY_ERR_NOT_FOUND if the camera lacks it
+int pixy_picture_set(int control, int32_t value);   // clamped to the device range
+
 // Camera mode over vendor HID: 0 idle, 1 tracking, 2 privacy (3 is read-only standby).
 int pixy_mode_get(uint8_t *mode);
 int pixy_mode_set(uint8_t mode); // accepts 0, 1, 2 only

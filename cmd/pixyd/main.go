@@ -22,6 +22,7 @@ import (
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
 	"github.com/geekymahar/emeet-pixy-macos/internal/ipc"
 	"github.com/geekymahar/emeet-pixy-macos/internal/logfile"
+	"github.com/geekymahar/emeet-pixy-macos/internal/picture"
 	"github.com/geekymahar/emeet-pixy-macos/internal/platform/darwin"
 	"github.com/geekymahar/emeet-pixy-macos/internal/privacy"
 	"github.com/geekymahar/emeet-pixy-macos/internal/service"
@@ -42,6 +43,11 @@ func (a *camera) Move(p service.Position) error    { return a.c.Move(p.Pan, p.Ti
 func (a *camera) Mode() (uint8, error)             { return a.c.Mode() }
 func (a *camera) SetMode(m uint8) error            { return a.c.SetMode(m) }
 func (a *camera) CameraInUse() (inUse, known bool) { return a.c.InUse() }
+func (a *camera) Picture(control int) (picture.Range, error) {
+	r, err := a.c.Picture(control)
+	return picture.Range{Cur: r.Cur, Min: r.Min, Max: r.Max, Def: r.Def}, err
+}
+func (a *camera) SetPicture(control int, v int32) error { return a.c.SetPicture(control, v) }
 
 type fileStore struct{ path string }
 
@@ -151,6 +157,58 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(err)
 		}
 		return c.save(c.svc.Config())
+	case ipc.CmdMove:
+		steps, ok := map[string][2]int{"left": {-1, 0}, "right": {1, 0}, "up": {0, 1}, "down": {0, -1}, "center": {0, 0}}[req.Arg]
+		if !ok {
+			return ipc.Response{Error: "move needs left, right, up, down or center"}
+		}
+		if err := c.svc.Nudge(steps[0], steps[1]); err != nil {
+			return fail(err)
+		}
+		return ipc.Response{OK: true}
+	case ipc.CmdSavePos:
+		if st := c.svc.Status(); !st.Connected || st.Parked || st.Privacy {
+			return fail(service.ErrLensNotUp)
+		}
+		pos, err := c.svc.LensPosition()
+		if err != nil {
+			return fail(err)
+		}
+		cfg := c.svc.Config()
+		cfg.OperatingPan = int(pos.Pan / service.ArcsecPerDegree)
+		cfg.OperatingTilt = int(pos.Tilt / service.ArcsecPerDegree)
+		if err := cfg.Validate(); err != nil {
+			return ipc.Response{Error: "this position is outside the allowed range"}
+		}
+		c.svc.UpdateConfig(cfg)
+		return c.save(cfg)
+	case ipc.CmdLook:
+		on, bad := needOn()
+		if bad != nil {
+			return *bad
+		}
+		cfg := c.svc.Config()
+		switch req.Arg {
+		case "brighter":
+			cfg.Picture.Brighter = on
+		case "studio":
+			cfg.Picture.StudioLight = on
+		case "soft":
+			cfg.Picture.Soften = on
+		default:
+			return ipc.Response{Error: "look needs brighter, studio or soft"}
+		}
+		if !c.svc.Status().Connected {
+			return fail(darwin.ErrNotFound)
+		}
+		c.svc.UpdateConfig(cfg)
+		return c.save(cfg)
+	case ipc.CmdPicture:
+		var out []ipc.PictureControl
+		for _, r := range c.svc.PictureStatus() {
+			out = append(out, ipc.PictureControl{Name: r.Name, Current: r.Range.Cur, Min: r.Range.Min, Max: r.Range.Max, Default: r.Range.Def, Target: r.Target})
+		}
+		return ipc.Response{OK: true, Picture: out}
 	case ipc.CmdDashboard:
 		if c.dash == nil {
 			return ipc.Response{Error: "the dashboard is turned off or its port is in use"}
@@ -197,6 +255,9 @@ func (c *control) status() *ipc.Status {
 		SmartParking:       cfg.SmartParking,
 		Tracking:           cfg.TrackingOnWake,
 		ParkTimeoutSeconds: cfg.ParkTimeoutSeconds,
+		Brighter:           cfg.Picture.Brighter,
+		StudioLight:        cfg.Picture.StudioLight,
+		Soften:             cfg.Picture.Soften,
 	}
 	if out.Camera == "" {
 		out.Camera = "unknown"
@@ -206,6 +267,10 @@ func (c *control) status() *ipc.Status {
 		out.USBID = fmt.Sprintf("328f:%04x", pid)
 		out.Model = models[pid]
 		out.MicPresent, out.MicInUse = c.cam.c.Mic()
+		if pos, err := c.cam.Position(); err == nil {
+			out.PositionKnown = true
+			out.PanDegrees, out.TiltDegrees = int(pos.Pan/service.ArcsecPerDegree), int(pos.Tilt/service.ArcsecPerDegree)
+		}
 		switch _, err := c.cam.Mode(); {
 		case err == nil:
 			out.ControlChannel = "ok"

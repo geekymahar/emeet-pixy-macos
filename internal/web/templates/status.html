@@ -52,16 +52,42 @@
 
   <div class="row">
     <div>
-      <h3>Tracking</h3>
-      <p>The camera follows you while it is in use. Currently {{if .S.Tracking}}preferred on{{else}}off{{end}}. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+      <h3>Framing</h3>
+      <p>{{if .S.Tracking}}Automatic: when an app uses the camera, it looks for your face and keeps it centred.{{else}}Manual: the lens stays where you put it. Move it until you sit where you want in the picture, then save.{{end}} Switching while an app is using the camera can interrupt that app’s video. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Cannot switch: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{if .S.Tracking}}
-      <button type="submit" name="do" value="tracking-off" class="btn"{{if not .CanMode}} disabled{{end}}>Turn off</button>
-      {{else}}
-      <button type="submit" name="do" value="tracking-on" class="btn"{{if not .CanMode}} disabled{{end}}>Turn on</button>
-      {{end}}
+      <button type="submit" name="do" value="framing-auto" class="btn" aria-pressed="{{.S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Automatic</button>
+      <button type="submit" name="do" value="framing-manual" class="btn" aria-pressed="{{not .S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Manual</button>
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Lens position</h3>
+      <p>{{if .S.PositionKnown}}Pan {{.S.PanDegrees}}, tilt {{.S.TiltDegrees}} degrees.{{else}}Not known.{{end}} Each press moves 5 degrees. {{if .S.Tracking}}With automatic framing the camera may move it again.{{end}} {{if and .S.DeviceConnected (not .CanNudge)}}<span class="why">Wake the lens first.</span>{{end}}</p>
+    </div>
+    <form method="post" action="/action" class="pad">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" name="do" value="move-left" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Left</button>
+      <button type="submit" name="do" value="move-right" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Right</button>
+      <button type="submit" name="do" value="move-up" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Up</button>
+      <button type="submit" name="do" value="move-down" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Down</button>
+      <button type="submit" name="do" value="move-center" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Centre</button>
+      <button type="submit" name="do" value="save-position" class="btn"{{if not .CanNudge}} disabled{{end}}>Save position</button>
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>Picture</h3>
+      <p>Set inside the camera, so every app gets the same picture. Soften lowers the camera’s sharpening; it is not face retouching.</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" name="do" value="{{if .S.Brighter}}brighter-off{{else}}brighter-on{{end}}" class="btn" aria-pressed="{{.S.Brighter}}"{{if not .S.DeviceConnected}} disabled{{end}}>Brighter</button>
+      <button type="submit" name="do" value="{{if .S.StudioLight}}studio-off{{else}}studio-on{{end}}" class="btn" aria-pressed="{{.S.StudioLight}}"{{if not .S.DeviceConnected}} disabled{{end}}>Studio light</button>
+      <button type="submit" name="do" value="{{if .S.Soften}}soft-off{{else}}soft-on{{end}}" class="btn" aria-pressed="{{.S.Soften}}"{{if not .S.DeviceConnected}} disabled{{end}}>Soften</button>
     </form>
   </div>
 

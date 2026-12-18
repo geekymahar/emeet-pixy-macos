@@ -83,3 +83,25 @@ These need a person at the Mac and have not been run yet (see `docs/hardware/ver
 1. **Sleep and wake.** Let the lens park, put the Mac to sleep for a minute, wake it. `pixyctl status` should show `parked`, and opening a camera app should raise the lens.
 2. **Unplug and replug.** Unplug the camera: status shows `disconnected`. Plug it back in: within about five seconds the state returns, and the lens parks again if no app uses the camera.
 3. **Log out and in.** After logging in, `pixyctl service status` should show all three lines as `yes`.
+
+## Framing and picture
+
+```
+pixyctl framing auto        # the camera looks for your face and keeps it centred
+pixyctl framing manual      # the lens stays where you put it
+pixyctl move left           # also right, up, down, center: 5 degrees per step
+pixyctl save-position       # the lens returns here after every wake
+pixyctl look brighter on    # also studio, soft; "off" to remove
+pixyctl picture             # what the camera's picture controls are set to
+```
+
+The same controls are on the dashboard.
+
+- Automatic framing is done by the camera. It centres the face; it cannot be told to keep you on the left or right. For that, use manual framing and point the lens so that you sit where you want.
+- Switching framing while an app is using the camera can stop that app's video until you restart the camera in the app. Switch before the call when you can.
+- The looks are settings inside the camera (brightness, contrast, saturation, sharpening, backlight compensation), so every app gets the same picture. Soften lowers sharpening. It is not face retouching: that needs software that processes the video, which this project does not do.
+- A look you switch on while no app is using the camera is completed when the next app starts the camera.
+
+## Microphone
+
+Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting app. Parking the lens and hardware Privacy Mode do not remove the microphone from macOS.
