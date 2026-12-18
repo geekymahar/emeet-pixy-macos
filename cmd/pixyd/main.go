@@ -9,6 +9,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ import (
 	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
 	"github.com/geekymahar/emeet-pixy-macos/internal/ipc"
+	"github.com/geekymahar/emeet-pixy-macos/internal/logfile"
 	"github.com/geekymahar/emeet-pixy-macos/internal/platform/darwin"
 	"github.com/geekymahar/emeet-pixy-macos/internal/privacy"
 	"github.com/geekymahar/emeet-pixy-macos/internal/service"
@@ -216,13 +218,24 @@ func (c *control) status() *ipc.Status {
 
 func main() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	logPath := flag.String("log-file", "", "write the log to this file instead of standard error")
 	flag.Parse()
 	if *showVersion {
 		fmt.Println(version)
 		return
 	}
+	var logTo io.Writer = os.Stderr
+	if *logPath != "" {
+		f, err := logfile.Open(*logPath, 1<<20) // 1 MB, plus one old file
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "cannot open the log file:", privacy.Sanitize(err.Error()))
+			os.Exit(1)
+		}
+		defer f.Close()
+		logTo = f
+	}
 	// Every log line passes through the sanitiser.
-	log := slog.New(privacy.NewHandler(slog.NewTextHandler(os.Stderr, nil)))
+	log := slog.New(privacy.NewHandler(slog.NewTextHandler(logTo, nil)))
 
 	dir, err := config.Dir()
 	if err != nil {
@@ -232,7 +245,7 @@ func main() {
 	listener, err := ipc.Listen(filepath.Join(dir, ipc.SocketName))
 	if errors.Is(err, ipc.ErrAlreadyRunning) {
 		log.Error("pixyd is already running; not starting a second copy")
-		os.Exit(1)
+		os.Exit(0) // not a failure: launchd must not keep retrying
 	}
 	if err != nil {
 		log.Error("cannot open the control socket", "error", err)

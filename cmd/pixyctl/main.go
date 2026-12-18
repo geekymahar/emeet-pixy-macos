@@ -27,6 +27,8 @@ Usage:
   pixyctl tracking on|off    AI tracking
   pixyctl automation on|off  automatic parking and waking
   pixyctl dashboard [--print]  open the local web page, signed in
+  pixyctl service install|uninstall|start|stop|restart|status
+                             run pixyd at login (per-user, no admin rights)
   pixyctl doctor             check the installation (safe to share)
   pixyctl version
 
@@ -123,6 +125,8 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		fmt.Fprintln(out, "Dashboard opened in your browser.")
 		return 0
+	case "service":
+		return serviceCmd(args[1:], sock, out, errOut)
 	case "doctor":
 		return doctor(sock, dir, out)
 	}
@@ -247,6 +251,11 @@ func doctor(sock, dir string, out io.Writer) int {
 
 	if info, err := os.Stat(dir); err == nil {
 		check(info.Mode().Perm() == 0o700, "data directory is private to you", "data directory is readable by others; run: chmod 700 on the PixyForMacOS folder in Application Support")
+	}
+	if agentInstalled() {
+		fmt.Fprintln(out, "ok    ", "starts at login (LaunchAgent installed)")
+	} else {
+		fmt.Fprintln(out, "note  ", "does not start at login; set it up with: pixyctl service install")
 	}
 	resp, err := ipc.Call(sock, ipc.Request{Cmd: ipc.CmdStatus})
 	running := err == nil && resp.OK && resp.Status != nil

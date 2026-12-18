@@ -84,9 +84,9 @@ Loopback only, random session token handed over by `pixyctl dashboard`, Host and
 |---|---|---|---|
 | 0 Research | Upstream audit, matrix, architecture, threat model | Approach documented with sources | done |
 | 1 Hardware proof | Probe tool; park, restore, activity detection, microphone | Feasibility shown or scope revised | done; lens-down confirmed by eye; microphone level check still manual |
-| 2 Core service | Bridge, interfaces, state machine, config, command queue, CLI | Unit and simulated tests pass | done: state machine, bridge, config, runner, `pixyd`, control socket, `pixyctl`, sanitiser; simulated tests pass under the race detector. Logs go to stderr; the log file is set up with the LaunchAgent in phase 4 |
+| 2 Core service | Bridge, interfaces, state machine, config, command queue, CLI | Unit and simulated tests pass | done: state machine, bridge, config, runner, `pixyd`, control socket, `pixyctl`, sanitiser; simulated tests pass under the race detector. Logs go to stderr, or to a size-capped file with `-log-file` |
 | 3 Dashboard | Pages, capability-based controls, web security | Works locally with no remote assets | done: status and settings pages, sign-in by one-time link, Host, Origin and CSRF checks, strict CSP; tested in one browser (see verification, session 5). No diagnostics export page yet |
-| 4 macOS integration | LaunchAgent, login start, sleep and wake, replug, install and uninstall | Runs without browser or EMEET STUDIO | not started |
+| 4 macOS integration | LaunchAgent, login start, sleep and wake, replug, install and uninstall | Runs without browser or EMEET STUDIO | done except three manual checks: LaunchAgent, log file, `pixyctl service`, install and uninstall tested on hardware (verification, session 6). Sleep and wake, replug, and log out and in are not yet run on hardware |
 | 5 Quality and security | Hardware acceptance, benchmarks, privacy and history scans | No critical issue open | not started |
 | 6 Release preparation | Binaries, checksums, docs, release notes | Release candidate ready | not started |
 | 7 Publication | Final audit, owner approval, publish | Owner says yes | not started |

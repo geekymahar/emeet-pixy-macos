@@ -136,6 +136,26 @@ A bug found by test 39 on the first try: the page sent `Referrer-Policy: no-refe
 
 Not checked: Safari and Firefox; the page with JavaScript turned off (the fallback is a 5 s refresh); a screen reader.
 
+## Session 6 (2026-12-18): start at login, install and uninstall
+
+Installed with `scripts/install.sh` for one user, real camera, Photo Booth. Removed again afterwards. The owner was not watching the lens.
+
+| # | Test | Result |
+|---|---|---|
+| 44 | Install without admin rights | pass: programs, LaunchAgent and log created under the home folder; service answered within 10 s |
+| 45 | Service under launchd sees the camera | pass: `doctor` reports camera, camera activity, microphone and control channel, with no macOS permission prompt |
+| 46 | Runs as the user, not root | pass |
+| 47 | Automatic cycle under launchd | pass: parked after the idle delay, `active` 6 s after Photo Booth opened, `parked` again 15 s after it quit |
+| 48 | Crash (`kill -9`) | pass: launchd started a new process within 1 s; state returned to `parked` |
+| 49 | `pixyctl service stop` | pass: lens raised to tilt 0 first; not loaded in launchd; not started again in the next 35 s |
+| 50 | `service start`, `service restart` | pass: answering again; restart gave a new process |
+| 51 | Log file | pass: owner-only file in an owner-only folder; no user name or home path in it |
+| 52 | Uninstall | pass: no process, no LaunchAgent, nothing listening on the port, programs removed, lens at tilt 0; `state.json` kept as documented |
+
+Measured once, under launchd, lens parked, dashboard on but no page open: 22 MB resident memory, 0.20 s CPU time after about 20 s of running. Not a benchmark.
+
+Not run, because they need a person at the Mac: sleep and wake, unplug and replug, log out and in. The steps are in `docs/usage/install.md`. Sleep, wake and disconnect are covered by simulated tests only.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
