@@ -55,7 +55,7 @@ func TestHelpKeepsParkingAndPrivacyApart(t *testing.T) {
 	if code := run([]string{"help"}, &out, io.Discard); code != 0 {
 		t.Fatalf("exit %d", code)
 	}
-	for _, want := range []string{"Smart Parking", "Privacy Mode", "sensor stays powered", "service install", "dashboard"} {
+	for _, want := range []string{"Smart Parking", "Privacy Mode", "microphone stays on", "service install", "dashboard"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("help lacks %q", want)
 		}

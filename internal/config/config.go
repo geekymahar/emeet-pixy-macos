@@ -56,19 +56,22 @@ func Default() Config {
 		RestorePosition:    true,
 		TrackingOnWake:     true,
 		ParkTimeoutSeconds: 10,
-		ParkTiltDegrees:    -90,
+		ParkTiltDegrees:    DefaultParkTilt,
 		Dashboard:          true,
 		DashboardPort:      DefaultDashboardPort,
 	}
 }
 
-// Limits. The parked tilt must lie in the zone where the lens is covered
-// (at or below -85 degrees, measured upstream); the operating tilt must lie
-// clearly outside it.
+// Limits. The parked tilt points the lens down at the desk but stays above
+// the angle where the camera's firmware enters its own privacy mode and
+// mutes the microphone: measured at -78 degrees (muted) and -77 (live), see
+// docs/hardware/verification.md, session 9. The operating tilt must lie
+// clearly above the parked range.
 const (
 	MaxParkTimeoutSeconds = 24 * 60 * 60
-	ParkTiltMin           = -90
-	ParkTiltMax           = -85
+	ParkTiltMin           = -76
+	ParkTiltMax           = -65
+	DefaultParkTilt       = -75
 	OperatingTiltMin      = -60
 	OperatingTiltMax      = 90
 	PanLimit              = 150
@@ -148,6 +151,11 @@ func LoadConfig(path string) (Config, error) {
 	c := Default()
 	if err := Load(path, &c); err != nil {
 		return Default(), err
+	}
+	// Settings written by an earlier version parked at -90 to -85 degrees,
+	// where the camera mutes its microphone. Move them to the new default.
+	if c.ParkTiltDegrees < ParkTiltMin {
+		c.ParkTiltDegrees = DefaultParkTilt
 	}
 	if err := c.Validate(); err != nil {
 		return Default(), err

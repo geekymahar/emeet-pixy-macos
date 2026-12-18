@@ -95,7 +95,9 @@ pixyctl look brighter on    # also studio, soft; "off" to remove
 pixyctl picture             # what the camera's picture controls are set to
 ```
 
-The same controls are on the dashboard. On the Settings page, changing Operating tilt or Operating pan moves the lens straight away so you can see the result in a camera app; the numbers are kept only when you press Save settings. If tracking is running, it is paused while you adjust and comes back when you save, or 2 minutes after your last change if you do not save.
+The same controls are on the dashboard, in the Lens panel: two drawings show where the lens points (from above and from the side), and an arrow pad moves it 5 degrees per press. Save position keeps the current position as the one the lens returns to.
+
+If automatic framing is on and an app is using the camera, the first arrow press pauses tracking, because tracking would move the lens straight back. Tracking returns when you press Save position, when you choose Automatic again, or 2 minutes after your last press. The pause ends when the app stops the camera.
 
 - Automatic framing is done by the camera. It centres the face; it cannot be told to keep you on the left or right. For that, use manual framing and point the lens so that you sit where you want.
 - Switching framing while an app is using the camera can stop that app's video until you restart the camera in the app. Switch before the call when you can.
@@ -106,7 +108,9 @@ The same controls are on the dashboard. On the Settings page, changing Operating
 
 Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting app.
 
-- With the lens parked by Smart Parking the microphone works. It is silent for up to about 3 seconds while the lens moves down.
+- With the lens parked by Smart Parking the microphone works. The lens parks at 75 degrees down, not all the way: from 78 degrees down the camera switches to its own privacy mode and mutes the microphone (measured on one unit, see `docs/hardware/verification.md`, session 9).
+- At 75 degrees down the lens points at the desk and may still see part of it. It is not covered. Use hardware Privacy Mode when the lens must be covered.
+- The parked angle is `park_tilt_degrees` in the settings file, -76 to -65. A value from an older version (-90 to -85) is changed to -75 when the service starts.
 - In hardware Privacy Mode the camera mutes its own microphone. That is how the camera is built; use Smart Parking when you want the lens away and the microphone on.
 
 ## Dashboard address

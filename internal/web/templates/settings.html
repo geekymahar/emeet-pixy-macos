@@ -34,7 +34,7 @@
   </div>
   <div class="field">
     <label for="restore_position">Return to the position before parking</label>
-    <p>Otherwise the lens goes to the operating position below.</p>
+    <p>Otherwise the lens goes to the position you saved on the Status page.</p>
     <div class="control"><input type="checkbox" id="restore_position" name="restore_position"{{if .C.RestorePosition}} checked{{end}}></div>
   </div>
   <div class="field">
@@ -48,25 +48,9 @@
     <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
   </div>
   <div class="field">
-    <label for="live_preview">Move the lens while I change the position</label>
-    <p>Changing the two numbers below points the lens there at once, so you can see the result in a camera app. Nothing is kept until you save.</p>
-    <div class="control"><input type="checkbox" id="live_preview" checked></div>
-  </div>
-  <p id="preview" class="note preview-note" role="status" aria-live="polite" hidden></p>
-  <div class="field">
-    <label for="operating_tilt_degrees">Operating tilt</label>
-    <p>{{.L.OperatingTiltMin}} to {{.L.OperatingTiltMax}}. Zero is level.</p>
-    <div class="control"><input type="number" inputmode="numeric" id="operating_tilt_degrees" name="operating_tilt_degrees" class="input" value="{{.C.OperatingTilt}}" min="{{.L.OperatingTiltMin}}" max="{{.L.OperatingTiltMax}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
-  </div>
-  <div class="field">
-    <label for="operating_pan_degrees">Operating pan</label>
-    <p>-{{.L.PanLimit}} to {{.L.PanLimit}}. Zero is straight ahead.</p>
-    <div class="control"><input type="number" inputmode="numeric" id="operating_pan_degrees" name="operating_pan_degrees" class="input" value="{{.C.OperatingPan}}" min="-{{.L.PanLimit}}" max="{{.L.PanLimit}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
-  </div>
-  <div class="field">
-    <label for="park_tilt_degrees">Parked tilt</label>
-    <p>{{.L.ParkTiltMin}} to {{.L.ParkTiltMax}}. The lens is covered in this whole range, so there is nothing to preview.</p>
-    <div class="control"><input type="number" inputmode="numeric" id="park_tilt_degrees" name="park_tilt_degrees" class="input" value="{{.C.ParkTiltDegrees}}" min="{{.L.ParkTiltMin}}" max="{{.L.ParkTiltMax}}" step="1" required autocomplete="off"><span class="unit">degrees</span></div>
+    <label>Lens position</label>
+    <p>Set where the lens points with the arrow pad on the <a href="/">Status page</a>, then press Save position there.</p>
+    <div class="control"></div>
   </div>
 
   <div class="form-end">

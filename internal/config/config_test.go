@@ -18,8 +18,8 @@ func TestValidateRejectsOutOfRange(t *testing.T) {
 	cases := map[string]func(*Config){
 		"timeout negative":     func(c *Config) { c.ParkTimeoutSeconds = -2 },
 		"timeout huge":         func(c *Config) { c.ParkTimeoutSeconds = MaxParkTimeoutSeconds + 1 },
-		"park tilt too high":   func(c *Config) { c.ParkTiltDegrees = -84 },
-		"park tilt too low":    func(c *Config) { c.ParkTiltDegrees = -91 },
+		"park tilt too high":   func(c *Config) { c.ParkTiltDegrees = -64 },
+		"park tilt too low":    func(c *Config) { c.ParkTiltDegrees = -77 },
 		"operating tilt low":   func(c *Config) { c.OperatingTilt = -61 },
 		"operating tilt high":  func(c *Config) { c.OperatingTilt = 91 },
 		"operating pan beyond": func(c *Config) { c.OperatingPan = 151 },
@@ -111,5 +111,18 @@ func TestStateRoundTrip(t *testing.T) {
 	var got State
 	if err := Load(path, &got); err != nil || got != want {
 		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
+func TestOldParkAngleIsMovedToTheNewDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	old := Default()
+	old.ParkTiltDegrees = -90 // what earlier versions saved; the camera mutes its microphone there
+	if err := Save(path, old); err != nil {
+		t.Fatal(err)
+	}
+	c, err := LoadConfig(path)
+	if err != nil || c.ParkTiltDegrees != DefaultParkTilt {
+		t.Fatalf("park tilt = %d, err = %v", c.ParkTiltDegrees, err)
 	}
 }

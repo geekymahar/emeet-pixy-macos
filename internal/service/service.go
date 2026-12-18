@@ -17,9 +17,10 @@ import (
 // ArcsecPerDegree converts degrees to the gimbal's unit.
 const ArcsecPerDegree = 3600
 
-// ParkZoneTilt is the tilt at or below which the lens is covered. Upstream
-// measured -85 degrees; the lens position at -90 was confirmed by eye here.
-const ParkZoneTilt = -85 * ArcsecPerDegree
+// ParkZoneTilt is the tilt at or below which the lens counts as parked. It
+// lies between the lowest operating tilt (-60) and the parked range (-65 and
+// below).
+const ParkZoneTilt = -65 * ArcsecPerDegree
 
 // Camera modes on the wire.
 const (
@@ -295,11 +296,17 @@ func (s *Service) applyTracking(force bool) {
 		mode = ModeTracking
 	}
 	skip := s.machine.Privacy() || s.machine.Parked() // never leave Privacy Mode as a side effect
+	paused := s.previewPaused
 	s.mu.Unlock()
 	if skip {
 		return
 	}
-	if !force {
+	if force {
+		s.dropPreview() // the user chose a framing mode: that ends a pause
+	} else {
+		if paused {
+			return // the lens is being positioned by hand; EndPreview restores tracking
+		}
 		if inUse, known := s.hw.CameraInUse(); !known || !inUse {
 			return
 		}
@@ -384,54 +391,39 @@ func (s *Service) Nudge(panSteps, tiltSteps int) error {
 	}
 	target.Pan = min(max(target.Pan, -config.PanLimit*ArcsecPerDegree), config.PanLimit*ArcsecPerDegree)
 	target.Tilt = min(max(target.Tilt, config.OperatingTiltMin*ArcsecPerDegree), config.OperatingTiltMax*ArcsecPerDegree)
+	s.pauseTrackingForPreview()
 	if target == pos {
 		return nil
 	}
 	return s.hw.Move(target)
 }
 
-// ErrOutOfRange is returned for a lens position outside the allowed limits.
-var ErrOutOfRange = errors.New("that position is outside the allowed range")
-
-// MoveTo points the lens at a position given in whole degrees. Unlike the
-// gimbal's own clamp it refuses a value outside the operating limits, so a
-// preview can never reach the parked zone.
-func (s *Service) MoveTo(panDeg, tiltDeg int) error {
-	if panDeg < -config.PanLimit || panDeg > config.PanLimit || tiltDeg < config.OperatingTiltMin || tiltDeg > config.OperatingTiltMax {
-		return ErrOutOfRange
-	}
-	s.mu.Lock()
-	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
-	s.mu.Unlock()
-	if blocked {
-		return ErrLensNotUp
-	}
-	s.pauseTrackingForPreview()
-	return s.hw.Move(Position{Pan: int32(panDeg) * ArcsecPerDegree, Tilt: int32(tiltDeg) * ArcsecPerDegree})
-}
-
 // pauseTrackingForPreview switches the camera's tracking off while the user
-// tries lens positions, because tracking would move the lens straight back.
+// positions the lens by hand, because tracking would move it straight back.
 // It only acts when tracking is really running: the preference is on, an app
 // is streaming and the camera reports tracking.
 func (s *Service) pauseTrackingForPreview() {
 	s.mu.Lock()
 	want, paused := s.cfg.TrackingOnWake, s.previewPaused
 	s.mu.Unlock()
-	if want && !paused {
-		if inUse, known := s.hw.CameraInUse(); known && inUse {
-			if mode, err := s.hw.Mode(); err == nil && mode == ModeTracking {
-				if err := s.hw.SetMode(ModeIdle); err != nil {
-					s.log.Warn("could not pause tracking for the preview", "error", err.Error())
-				} else {
-					s.log.Info("tracking paused for a lens preview")
-					paused = true
-				}
-			}
-		}
-	}
-	if !paused {
+	if !want {
 		return
+	}
+	if inUse, known := s.hw.CameraInUse(); !known || !inUse {
+		return // nothing tracks while no app streams
+	}
+	if mode, err := s.hw.Mode(); err != nil {
+		return
+	} else if mode == ModeTracking {
+		// Also the case when a pause is on record but the camera tracks
+		// again: write idle again rather than trust the record.
+		if err := s.hw.SetMode(ModeIdle); err != nil {
+			s.log.Warn("could not pause tracking for the lens", "error", err.Error())
+			return
+		}
+		s.log.Info("tracking paused while the lens is positioned")
+	} else if !paused {
+		return // tracking is not running, so there is nothing to pause
 	}
 	s.mu.Lock()
 	s.previewPaused = true
@@ -444,6 +436,18 @@ func (s *Service) pauseTrackingForPreview() {
 	s.mu.Unlock()
 }
 
+// dropPreview forgets a pause without writing to the camera. It runs when
+// the stream ends: the next stream starts with the chosen framing anyway.
+func (s *Service) dropPreview() {
+	s.mu.Lock()
+	s.previewPaused = false
+	if s.previewTimer != nil {
+		s.previewTimer.Stop()
+		s.previewTimer = nil
+	}
+	s.mu.Unlock()
+}
+
 // PreviewPaused reports whether tracking is paused for a lens preview.
 func (s *Service) PreviewPaused() bool {
 	s.mu.Lock()
@@ -451,8 +455,8 @@ func (s *Service) PreviewPaused() bool {
 	return s.previewPaused
 }
 
-// EndPreview puts tracking back if a preview paused it. It runs when the
-// settings are saved and when the time limit passes.
+// EndPreview puts tracking back if positioning paused it. It runs when the
+// position or the settings are saved and when the time limit passes.
 func (s *Service) EndPreview() {
 	s.mu.Lock()
 	was := s.previewPaused
@@ -622,6 +626,8 @@ func (s *Service) CameraChanged() {
 			}
 			s.applyTracking(false)
 		})
+	} else {
+		s.dropPreview()
 	}
 }
 

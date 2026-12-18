@@ -26,7 +26,7 @@
   <div class="row">
     <div>
       <h3>Smart Parking</h3>
-      <p>Tilts the lens to face down. The sensor stays powered and the microphone keeps working. {{if .S.HardwarePrivacy}}<span class="why">Not available while Hardware Privacy Mode is on.</span>{{end}}</p>
+      <p>Points the lens down at the desk when no app uses the camera. The microphone stays on. The lens may still see part of the desk. {{if .S.HardwarePrivacy}}<span class="why">Not available while Hardware Privacy Mode is on.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -38,7 +38,7 @@
   <div class="row">
     <div>
       <h3>Hardware Privacy Mode</h3>
-      <p>The camera’s own privacy mode. It stops the picture for every app and mutes the camera’s microphone, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+      <p>The camera’s own privacy mode. It covers the lens, stops the picture for every app and mutes the camera’s microphone, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -50,31 +50,53 @@
     </form>
   </div>
 
-  <div class="row">
-    <div>
-      <h3>Framing</h3>
-      <p>{{if .S.Tracking}}Automatic: when an app uses the camera, it looks for your face and keeps it centred.{{else}}Manual: the lens stays where you put it. Move it until you sit where you want in the picture, then save.{{end}} Switching while an app is using the camera can interrupt that app’s video. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Cannot switch: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+  <div class="lens">
+    <div class="lens-text">
+      <h3>Lens</h3>
+      <p>{{if .S.Tracking}}Automatic: when an app uses the camera, it looks for your face and keeps it centred.{{else}}Manual: the lens stays where you put it.{{end}} Switching while an app is using the camera can interrupt that app’s video. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Cannot switch: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+      <form method="post" action="/action" class="seg">
+        <input type="hidden" name="csrf" value="{{.CSRF}}">
+        <button type="submit" name="do" value="framing-auto" class="btn" aria-pressed="{{.S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Automatic</button>
+        <button type="submit" name="do" value="framing-manual" class="btn" aria-pressed="{{not .S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Manual</button>
+      </form>
+      {{if .S.TrackingPaused}}<p class="note note-ok" role="status">Tracking is paused while you position the lens. It comes back when you press Save position, or 2 minutes after your last move.</p>
+      {{else if and .S.Tracking .CanNudge}}<p class="lens-hint">Using the arrows pauses tracking so the lens stays where you point it.</p>{{end}}
+      {{if and .S.DeviceConnected (not .CanNudge)}}<p class="why">{{if .S.HardwarePrivacy}}The arrows are off in Hardware Privacy Mode.{{else}}The lens is parked. Press Wake to position it.{{end}}</p>{{end}}
     </div>
-    <form method="post" action="/action">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="framing-auto" class="btn" aria-pressed="{{.S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Automatic</button>
-      <button type="submit" name="do" value="framing-manual" class="btn" aria-pressed="{{not .S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Manual</button>
-    </form>
-  </div>
 
-  <div class="row">
-    <div>
-      <h3>Lens position</h3>
-      <p>{{if .S.PositionKnown}}Pan {{.S.PanDegrees}}, tilt {{.S.TiltDegrees}} degrees.{{else}}Not known.{{end}} Each press moves 5 degrees. {{if .S.Tracking}}With automatic framing the camera may move it again.{{end}} {{if and .S.DeviceConnected (not .CanNudge)}}<span class="why">Wake the lens first.</span>{{end}}</p>
-    </div>
-    <form method="post" action="/action" class="pad">
+    <figure class="dials" aria-label="{{if .S.PositionKnown}}Lens points {{.PanWords}} and {{.TiltWords}}{{else}}Lens position not known{{end}}">
+      <div class="dial">
+        <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
+          <path class="dial-arc" d="M 14.5 86.3 A 52 52 0 1 1 105.5 86.3" />
+          <line class="dial-tick" x1="60" y1="8" x2="60" y2="16" />
+          <circle class="dial-body" cx="60" cy="60" r="20" />
+          {{if .S.PositionKnown}}<g transform="rotate({{.PanRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 46 14 L 74 14 Z" /><circle class="dial-eye" cx="60" cy="44" r="6" /></g>{{end}}
+        </svg>
+        <figcaption>From above<span>{{if .S.PositionKnown}}{{.PanWords}}{{else}}not known{{end}}</span></figcaption>
+      </div>
+      <div class="dial">
+        <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
+          <path class="dial-arc" d="M 60 8 A 52 52 0 0 1 60 112" />
+          <line class="dial-tick" x1="104" y1="60" x2="112" y2="60" />
+          <rect class="dial-body" x="40" y="74" width="40" height="34" rx="6" />
+          <circle class="dial-body" cx="60" cy="60" r="20" />
+          {{if .S.PositionKnown}}<g transform="rotate({{.TiltRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 106 46 L 106 74 Z" /><circle class="dial-eye" cx="76" cy="60" r="6" /></g>{{end}}
+        </svg>
+        <figcaption>From the side<span>{{if .S.PositionKnown}}{{.TiltWords}}{{else}}not known{{end}}</span></figcaption>
+      </div>
+    </figure>
+
+    <form method="post" action="/action" class="joy" aria-label="Move the lens">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="move-left" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Left</button>
-      <button type="submit" name="do" value="move-right" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Right</button>
-      <button type="submit" name="do" value="move-up" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Up</button>
-      <button type="submit" name="do" value="move-down" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Down</button>
-      <button type="submit" name="do" value="move-center" class="btn btn-sq"{{if not .CanNudge}} disabled{{end}}>Centre</button>
+      <div class="joy-pad">
+        <button type="submit" name="do" value="move-up" class="joy-btn joy-up" aria-label="Up"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
+        <button type="submit" name="do" value="move-left" class="joy-btn joy-left" aria-label="Left"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+        <button type="submit" name="do" value="move-center" class="joy-btn joy-mid" aria-label="Centre"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /></svg></button>
+        <button type="submit" name="do" value="move-right" class="joy-btn joy-right" aria-label="Right"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+        <button type="submit" name="do" value="move-down" class="joy-btn joy-down" aria-label="Down"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+      </div>
       <button type="submit" name="do" value="save-position" class="btn"{{if not .CanNudge}} disabled{{end}}>Save position</button>
+      <p class="joy-note">Each press turns the lens 5 degrees. The saved position is where the lens goes when it rises.</p>
     </form>
   </div>
 

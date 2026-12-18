@@ -466,7 +466,7 @@ func TestSignatureFollowsStatusAndEvents(t *testing.T) {
 
 func settingsForm(c *client) url.Values {
 	return url.Values{"csrf": {c.csrf()}, "automation": {"on"}, "smart_parking": {"on"},
-		"park_timeout_seconds": {"30"}, "operating_tilt_degrees": {"5"}, "operating_pan_degrees": {"-10"}, "park_tilt_degrees": {"-88"}}
+		"park_timeout_seconds": {"30"}}
 }
 
 func TestSettingsAreValidatedAndSaved(t *testing.T) {
@@ -477,7 +477,7 @@ func TestSettingsAreValidatedAndSaved(t *testing.T) {
 	}
 	got := b.saved[0]
 	if !got.Automation || !got.SmartParking || got.AutoWake || got.WakeFromPrivacy || got.ParkTimeoutSeconds != 30 ||
-		got.OperatingTilt != 5 || got.OperatingPan != -10 || got.ParkTiltDegrees != -88 || got.DashboardPort != config.DefaultDashboardPort {
+		got.ParkTiltDegrees != config.DefaultParkTilt || got.DashboardPort != config.DefaultDashboardPort {
 		t.Fatalf("saved = %+v", got)
 	}
 	if !strings.Contains(c.get("/settings").Body.String(), "Settings saved.") {
@@ -485,12 +485,9 @@ func TestSettingsAreValidatedAndSaved(t *testing.T) {
 	}
 
 	bad := map[string][2]string{
-		"park tilt outside covered zone": {"park_tilt_degrees", "-40"},
-		"operating tilt into park zone":  {"operating_tilt_degrees", "-89"},
-		"huge pan":                       {"operating_pan_degrees", "9999"},
-		"negative delay":                 {"park_timeout_seconds", "-7"},
-		"not a number":                   {"park_timeout_seconds", "soon"},
-		"overflow":                       {"operating_pan_degrees", "99999999999999999999"},
+		"negative delay": {"park_timeout_seconds", "-7"},
+		"not a number":   {"park_timeout_seconds", "soon"},
+		"overflow":       {"park_timeout_seconds", "99999999999999999999"},
 	}
 	for name, kv := range bad {
 		f := settingsForm(c)
@@ -546,46 +543,5 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 	c, _ := setup(t)
 	if c.s.Addr() != "127.0.0.1:8377" {
 		t.Fatalf("Addr = %q", c.s.Addr())
-	}
-}
-
-func TestPreviewMovesTheLensWithoutSaving(t *testing.T) {
-	c, b := signedIn(t)
-	form := url.Values{"operating_pan_degrees": {"-12"}, "operating_tilt_degrees": {"8"}, "csrf": {c.csrf()}}
-	w := c.do(http.MethodPost, "/preview", form, opts{})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"ok":true`) {
-		t.Fatalf("status %d body %s", w.Code, w.Body.String())
-	}
-	b.mu.Lock()
-	got, saved := b.done, len(b.saved)
-	b.mu.Unlock()
-	if len(got) != 1 || got[0].Cmd != ipc.CmdMoveTo || *got[0].Pan != -12 || *got[0].Tilt != 8 {
-		t.Fatalf("backend got %+v", got)
-	}
-	if saved != 0 {
-		t.Fatal("a preview saved settings")
-	}
-
-	// Not a number: refused before it reaches the service.
-	form.Set("operating_tilt_degrees", "up")
-	if w := c.do(http.MethodPost, "/preview", form, opts{}); w.Code != http.StatusBadRequest {
-		t.Fatalf("bad number: status %d", w.Code)
-	}
-	// The service refuses (parked, out of range): the reason is passed on.
-	b.mu.Lock()
-	b.fail = "the lens is parked"
-	b.mu.Unlock()
-	form.Set("operating_tilt_degrees", "8")
-	w = c.do(http.MethodPost, "/preview", form, opts{})
-	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "the lens is parked") {
-		t.Fatalf("refusal: status %d body %s", w.Code, w.Body.String())
-	}
-	// Same protections as every other change.
-	form.Del("csrf")
-	if w := c.do(http.MethodPost, "/preview", form, opts{}); w.Code != http.StatusForbidden {
-		t.Fatalf("no token: status %d", w.Code)
-	}
-	if w := c.get("/preview"); w.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("GET: status %d", w.Code)
 	}
 }

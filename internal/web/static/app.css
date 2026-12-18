@@ -62,8 +62,37 @@ main { flex: 1; padding-block: var(--space-lg) var(--space-2xl); }
 .btn-primary:disabled { background: var(--color-accent); border-color: var(--color-accent); }
 .btn[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); }
 .btn[aria-pressed="true"]:disabled { background: var(--color-accent-soft); }
-.btn-sq { min-width: 64px; }
-.row form.pad { flex-wrap: wrap; justify-content: flex-end; max-width: 22rem; }
+.lens { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-lg); align-items: center; padding: var(--space-md) var(--space-lg); }
+.lens h3 { font-size: var(--text-title); letter-spacing: 0; line-height: 1.3; }
+.lens-text p { color: var(--color-muted); font-size: var(--text-sm); margin-top: var(--space-3xs); max-width: 46ch; }
+.lens-text .why { color: var(--color-accent); }
+.lens-text .note { color: var(--color-ink); margin-top: var(--space-sm); border-radius: var(--radius-card); }
+.lens-text .lens-hint { margin-top: var(--space-sm); }
+.seg { display: flex; gap: var(--space-xs); margin-top: var(--space-sm); }
+.dials { display: flex; gap: var(--space-md); margin: 0; }
+.dial { display: grid; justify-items: center; gap: var(--space-2xs); }
+.dial svg { width: 112px; height: 112px; }
+.dial figcaption { display: grid; justify-items: center; color: var(--color-muted); font-size: var(--text-sm); }
+.dial figcaption span { color: var(--color-ink); font-family: var(--font-outlier); }
+.dial-arc { fill: none; stroke: var(--color-rule-2); stroke-width: 2; stroke-linecap: round; }
+.dial-tick { stroke: var(--color-muted); stroke-width: 2; stroke-linecap: round; }
+.dial-body { fill: var(--color-paper-3); stroke: var(--color-rule-2); stroke-width: 2; }
+.dial-beam { fill: var(--color-accent-soft); stroke: none; }
+.dial-eye { fill: var(--color-accent); }
+.joy { display: grid; justify-items: center; gap: var(--space-sm); }
+.joy-pad { display: grid; grid-template-columns: repeat(3, var(--control)); grid-template-rows: repeat(3, var(--control)); gap: var(--space-2xs); }
+.joy-btn { position: relative; display: grid; place-items: center; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: transparent; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
+.joy-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.joy-btn:hover { background: var(--color-paper-3); border-color: var(--color-muted); }
+.joy-btn:active { transform: scale(0.96); }
+.joy-btn:disabled { opacity: 0.55; cursor: not-allowed; transform: none; background: transparent; border-color: var(--color-rule-2); }
+.joy-up { grid-area: 1 / 2; }
+.joy-left { grid-area: 2 / 1; }
+.joy-mid { grid-area: 2 / 2; }
+.joy-mid svg { fill: currentColor; stroke: none; }
+.joy-right { grid-area: 2 / 3; }
+.joy-down { grid-area: 3 / 2; }
+.joy-note { color: var(--color-muted); font-size: var(--text-sm); max-width: 24ch; text-align: center; }
 .btn-quiet { border-color: transparent; color: var(--color-ink-2); min-width: 0; }
 
 /* Messages */
@@ -116,4 +145,8 @@ footer .container { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--s
   .bar nav a, .btn-quiet { padding-inline: var(--space-xs); }
   .reading-value { font-size: var(--text-2xl); }
 }
-.preview-note { margin: 0 var(--space-lg) var(--space-sm); }
+@media (max-width: 860px) {
+  .lens { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .joy { justify-items: start; }
+  .joy-note { text-align: left; max-width: none; }
+}

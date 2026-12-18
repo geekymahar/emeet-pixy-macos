@@ -32,7 +32,6 @@ const (
 	CmdAutomation = "automation" // needs On
 	CmdDashboard  = "dashboard"  // answers with a one-time sign-in URL
 	CmdMove       = "move"       // Arg: left, right, up, down, center
-	CmdMoveTo     = "move-to"    // Pan and Tilt in whole degrees
 	CmdSavePos    = "save-position"
 	CmdLook       = "look"    // Arg: brighter, studio, soft; needs On
 	CmdPicture    = "picture" // answers with the picture controls
@@ -40,11 +39,9 @@ const (
 
 // Request is one command.
 type Request struct {
-	Cmd  string `json:"cmd"`
-	On   *bool  `json:"on,omitempty"`
-	Arg  string `json:"arg,omitempty"`
-	Pan  *int   `json:"pan,omitempty"`
-	Tilt *int   `json:"tilt,omitempty"`
+	Cmd string `json:"cmd"`
+	On  *bool  `json:"on,omitempty"`
+	Arg string `json:"arg,omitempty"`
 }
 
 // PictureControl is one camera picture control, in the camera's units.
@@ -83,6 +80,9 @@ type Status struct {
 	Brighter    bool `json:"look_brighter"`
 	StudioLight bool `json:"look_studio_light"`
 	Soften      bool `json:"look_soften"`
+	// TrackingPaused: tracking is switched off for a short time because
+	// the lens is being positioned by hand.
+	TrackingPaused bool `json:"tracking_paused"`
 }
 
 // Response answers one request.

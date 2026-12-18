@@ -43,7 +43,7 @@ Usage:
   pixyctl version
 
 Smart Parking and Privacy Mode are different things:
-  park     moves the lens to face down. The sensor stays powered and any app
+  park     points the lens down at the desk. The microphone stays on and any app
            can still start the camera; the service then raises the lens.
   privacy  is the camera firmware's own mode. Automation never turns it off,
            and "wake" does not override it. Only "privacy off" does.
@@ -245,7 +245,7 @@ func printStatus(out io.Writer, st *ipc.Status) {
 	row("State", st.State)
 	lens := "up"
 	if st.Parked {
-		lens = "parked (facing down)"
+		lens = "parked (pointing down, microphone on)"
 	}
 	row("Lens", lens)
 	row("Camera in use", map[string]string{"in-use": "yes", "idle": "no"}[st.Camera]+unknownIf(st.Camera == "unknown"))

@@ -65,7 +65,7 @@ The Go core only sees interfaces. A fake implementation of each one drives the t
 
 ### Smart Parking, as it will work
 
-1. No app uses the camera, the timeout passes: remember pan and tilt, then tilt to the parked angle (default −90°). No mode write.
+1. No app uses the camera, the timeout passes: remember pan and tilt, then tilt to the parked angle (default −75°, the lowest range where the camera keeps its microphone on; see verification session 9). No mode write.
 2. An app starts using the camera: tilt and pan back to the remembered position. The firmware resumes the last mode by itself, so tracking comes back without a mode write.
    Mode writes (tracking on or off, hardware Privacy Mode) happen only on a user action or a settings change, and never within several seconds of entering or leaving the parked zone (verification log, test 16).
 3. The microphone is never touched.

@@ -377,15 +377,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.saveSettings(w, r, id)
 	case path == "/action" && post:
 		s.action(w, r, id)
-	case path == "/preview" && post:
-		s.preview(w, r)
 	case path == "/logout" && post:
 		s.mu.Lock()
 		delete(s.sessions, id)
 		s.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
-	case path == "/" || path == "/settings" || path == "/status.json" || path == "/action" || path == "/preview" || path == "/logout":
+	case path == "/" || path == "/settings" || path == "/status.json" || path == "/action" || path == "/logout":
 		w.Header().Set("Allow", map[bool]string{true: "GET", false: "POST"}[post])
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 	default:
@@ -449,7 +447,7 @@ var stateNotes = map[string]string{
 	"idle":             "The camera is not in use and the lens is up.",
 	"parking-pending":  "The camera is not in use. The lens parks after the delay.",
 	"parking":          "The lens is moving down.",
-	"parked":           "The lens faces down. It rises when an app starts the camera.",
+	"parked":           "The lens points down at the desk and the microphone is on. It rises when an app starts the camera.",
 	"waking":           "The lens is rising.",
 	"active":           "An app is using the camera.",
 	"hardware-privacy": "Hardware Privacy Mode is on. Automation does not change it.",
@@ -502,6 +500,10 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	d["CanMove"] = st.DeviceConnected && !st.HardwarePrivacy
 	d["CanMode"] = st.DeviceConnected && st.ControlChannel == "ok"
 	d["CanNudge"] = st.DeviceConnected && !st.Parked && !st.HardwarePrivacy
+	// The drawings: pan turns the top view clockwise for positive values,
+	// tilt turns the side view upwards for positive values.
+	d["PanRot"], d["TiltRot"] = st.PanDegrees, -st.TiltDegrees
+	d["PanWords"], d["TiltWords"] = panWords(st.PanDegrees), tiltWords(st.TiltDegrees)
 	var events []eventView
 	for _, e := range s.backend.Events() {
 		events = append(events, eventView{e.Time.Format(time.RFC3339), e.Time.Format("15:04:05"), e.From, e.To})
@@ -552,32 +554,24 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// preview points the lens at the operating position being edited on the
-// settings page, so the user can see what the numbers mean before saving.
-// Nothing is stored. The answer is a short JSON message for the page script.
-func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
-	pan, errP := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("operating_pan_degrees")))
-	tilt, errT := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("operating_tilt_degrees")))
-	w.Header().Set("Content-Type", "application/json")
-	out := map[string]any{"ok": false}
+func panWords(deg int) string {
 	switch {
-	case errP != nil || errT != nil:
-		w.WriteHeader(http.StatusBadRequest)
-		out["message"] = "Pan and tilt must be whole numbers."
-	default:
-		if resp := s.backend.Do(ipc.Request{Cmd: ipc.CmdMoveTo, Pan: &pan, Tilt: &tilt}); resp.OK {
-			out["ok"] = true
-			msg := fmt.Sprintf("Lens moved to pan %d, tilt %d. Not saved yet.", pan, tilt)
-			if st := s.backend.Status(); st != nil && st.Tracking && st.Camera == "in-use" {
-				msg += " Tracking is paused while you adjust; it comes back when you save, or after 2 minutes."
-			}
-			out["message"] = msg
-		} else {
-			w.WriteHeader(http.StatusConflict)
-			out["message"] = "Lens not moved: " + resp.Error + "."
-		}
+	case deg == 0:
+		return "straight ahead"
+	case deg > 0:
+		return fmt.Sprintf("%d° right", deg)
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	return fmt.Sprintf("%d° left", -deg)
+}
+
+func tiltWords(deg int) string {
+	switch {
+	case deg == 0:
+		return "level"
+	case deg > 0:
+		return fmt.Sprintf("%d° up", deg)
+	}
+	return fmt.Sprintf("%d° down", -deg)
 }
 
 type delayOption struct {
@@ -606,10 +600,6 @@ func (s *Server) settingsPage(w http.ResponseWriter, id string, c config.Config,
 	d := s.base(id, "Settings", "settings")
 	d["C"] = c
 	d["Error"] = problem
-	d["L"] = map[string]int{
-		"OperatingTiltMin": config.OperatingTiltMin, "OperatingTiltMax": config.OperatingTiltMax,
-		"PanLimit": config.PanLimit, "ParkTiltMin": config.ParkTiltMin, "ParkTiltMax": config.ParkTiltMax,
-	}
 	choices := []int{0, 5, 10, 30, 60, 300, 900, config.NeverPark}
 	found := false
 	var delays []delayOption
@@ -645,9 +635,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string)
 		*into = v
 	}
 	num("park_timeout_seconds", &c.ParkTimeoutSeconds)
-	num("operating_tilt_degrees", &c.OperatingTilt)
-	num("operating_pan_degrees", &c.OperatingPan)
-	num("park_tilt_degrees", &c.ParkTiltDegrees)
 	if problem == "" {
 		if err := c.Validate(); err != nil {
 			problem = strings.ReplaceAll(err.Error(), "_", " ") + "."

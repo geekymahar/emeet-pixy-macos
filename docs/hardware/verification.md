@@ -202,6 +202,26 @@ The owner reported no input level while the lens was parked. Measured with `pixy
 
 Earlier sessions said the microphone "stays available" while parked and in Privacy Mode. That was presence in macOS only; the level had not been measured, and it was wrong for sound.
 
+## Session 9 (2026-12-18): a parked angle that keeps the microphone on, and the arrow pad
+
+The owner reported that parking still looked wrong: the lens went down and the microphone went off. Session 8 freed the microphone with an idle write after the park; this session looks for an angle where the camera never mutes it. Levels measured as in session 8, with a system sound playing. Each angle: lens to tilt 0, idle write, move to the angle, wait.
+
+| # | Test | Result |
+|---|---|---|
+| 75 | Firmware mode and level by parked tilt, read after 8 s and 20 s | -78: mode 2, muted (RMS -78.7). -77: mode 3. -76, -74, -72, -70, -65: mode 3, live (RMS about -30, peak -6). The camera enters its own privacy mode between -77 and -78 degrees |
+| 76 | One minute at -75 | mode 3 and live at 8 s and at 60 s |
+| 77 | Park at -75 straight after a stream | mode 3, live |
+| 78 | Service parking at -75 (new default), 2 automatic cycles | mode 3 and live 4 s and 45 s after each park; the service's safety net (the idle write of test 68) was not needed once |
+| 79 | Old settings file with -90 | loaded as -75 by the new build; the installed settings file shows -75 |
+| 80 | Arrow press during a tracked stream, 3 streams, command line | each stream: a press 5 s in paused tracking (one idle write), a second press 8 s later kept the pause, `framing auto` put tracking back. All three streams ran their full length |
+| 81 | The same from the dashboard, 1 stream, one browser | Left: note "Tracking is paused", drawing moved from 5 degrees right to straight ahead. Right, then Save position: tracking written back, stream still up |
+| 82 | Three streams with nothing, one probe read, or one status call in mid-stream | all ran their full length (control for test 83) |
+| 83 | Earlier build of this session: arrow press from the dashboard during a tracked stream | 2 of 2 streams stopped at about the time of the press, with no pause logged. Not reproduced after the fixes below (tests 80, 81). Cause not found; in one of the two, a `framing auto` write had been made 12 s earlier in the same stream |
+
+Two faults found and fixed with tests 80 and 81: a pause stayed on record after the stream ended, so the next stream's arrow press did not pause tracking; and the check that runs 8 s after a stream starts could switch tracking back on during a pause.
+
+Not checked: whether the lens is covered at -75 degrees. Upstream measured the covered zone as -85 and below, so assume it is not: at -75 the lens points down at the desk and may see part of it. The dashboard says so.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -212,3 +232,6 @@ Earlier sessions said the microphone "stays available" while parked and in Priva
 6. What each picture look does to the image (needs a person in view).
 7. Why a mode write in mid-stream sometimes stops the stream (test 62), and whether the same happens in apps other than Photo Booth.
 8. Sleep and wake, unplug and replug, log out and in on hardware.
+9. What the lens sees at the parked angle of -75 degrees (needs a person to look at the picture).
+10. Why two streams stopped at an arrow press in an earlier build (test 83).
+11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.
