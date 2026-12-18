@@ -198,6 +198,8 @@ The owner reported no input level while the lens was parked. Measured with `pixy
 
 | 73 | Settings page: live lens preview | pass in one browser on the real camera: changing pan and tilt moved the lens within about half a second and the position read back as entered (-8, 28, then -10, 30); an out-of-range number moved nothing; nothing was saved to the settings file |
 
+| 74 | Lens preview with automatic framing, app streaming | pass: mode read 1 before; the first preview paused tracking (mode 0) and the lens read pan 4, tilt 6; saving the settings page put tracking back (mode 1) within 2 s. The stream stayed up through both mode writes. Whether the lens then held still was not watched |
+
 Earlier sessions said the microphone "stays available" while parked and in Privacy Mode. That was presence in macOS only; the level had not been measured, and it was wrong for sound.
 
 ## Still open

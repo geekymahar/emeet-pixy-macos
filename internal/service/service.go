@@ -51,10 +51,13 @@ type Timing struct {
 	// mode may be written. A write in that window once stopped the video
 	// stream (docs/hardware/verification.md, test 16).
 	ModeQuiet time.Duration
+	// PreviewHold is how long tracking stays paused after the last lens
+	// preview if the settings are never saved. Zero means no time limit.
+	PreviewHold time.Duration
 }
 
 // DefaultTiming is used in production.
-var DefaultTiming = Timing{ParkSettle: 2500 * time.Millisecond, WakeSettle: 1500 * time.Millisecond, ModeQuiet: 8 * time.Second}
+var DefaultTiming = Timing{ParkSettle: 2500 * time.Millisecond, WakeSettle: 1500 * time.Millisecond, ModeQuiet: 8 * time.Second, PreviewHold: 2 * time.Minute}
 
 // Store persists state between runs.
 type Store interface {
@@ -82,6 +85,10 @@ type Service struct {
 	// trackingPending: the tracking preference changed while the lens was
 	// parked or in Privacy Mode. It is written after the next wake.
 	trackingPending bool
+	// previewPaused: tracking was switched off so that a lens preview from
+	// the settings page is not undone by the camera. EndPreview restores it.
+	previewPaused bool
+	previewTimer  *time.Timer
 }
 
 // New builds a service. Call Run to start it.
@@ -399,7 +406,65 @@ func (s *Service) MoveTo(panDeg, tiltDeg int) error {
 	if blocked {
 		return ErrLensNotUp
 	}
+	s.pauseTrackingForPreview()
 	return s.hw.Move(Position{Pan: int32(panDeg) * ArcsecPerDegree, Tilt: int32(tiltDeg) * ArcsecPerDegree})
+}
+
+// pauseTrackingForPreview switches the camera's tracking off while the user
+// tries lens positions, because tracking would move the lens straight back.
+// It only acts when tracking is really running: the preference is on, an app
+// is streaming and the camera reports tracking.
+func (s *Service) pauseTrackingForPreview() {
+	s.mu.Lock()
+	want, paused := s.cfg.TrackingOnWake, s.previewPaused
+	s.mu.Unlock()
+	if want && !paused {
+		if inUse, known := s.hw.CameraInUse(); known && inUse {
+			if mode, err := s.hw.Mode(); err == nil && mode == ModeTracking {
+				if err := s.hw.SetMode(ModeIdle); err != nil {
+					s.log.Warn("could not pause tracking for the preview", "error", err.Error())
+				} else {
+					s.log.Info("tracking paused for a lens preview")
+					paused = true
+				}
+			}
+		}
+	}
+	if !paused {
+		return
+	}
+	s.mu.Lock()
+	s.previewPaused = true
+	if s.previewTimer != nil {
+		s.previewTimer.Stop()
+	}
+	if s.timing.PreviewHold > 0 {
+		s.previewTimer = time.AfterFunc(s.timing.PreviewHold, s.EndPreview)
+	}
+	s.mu.Unlock()
+}
+
+// PreviewPaused reports whether tracking is paused for a lens preview.
+func (s *Service) PreviewPaused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.previewPaused
+}
+
+// EndPreview puts tracking back if a preview paused it. It runs when the
+// settings are saved and when the time limit passes.
+func (s *Service) EndPreview() {
+	s.mu.Lock()
+	was := s.previewPaused
+	s.previewPaused = false
+	if s.previewTimer != nil {
+		s.previewTimer.Stop()
+		s.previewTimer = nil
+	}
+	s.mu.Unlock()
+	if was {
+		s.applyTracking(false) // writes tracking only if it is still wanted and an app is streaming
+	}
 }
 
 // LensPosition reads where the lens points now.
@@ -583,5 +648,6 @@ func (s *Service) UpdateConfig(cfg config.Config) {
 			s.log.Warn("could not apply picture settings", "error", err.Error())
 		}
 	}
+	s.EndPreview()
 	s.Post(automation.Event{Kind: automation.EvSettings, Settings: cfg.Settings()})
 }

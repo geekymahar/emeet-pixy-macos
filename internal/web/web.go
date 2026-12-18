@@ -567,7 +567,11 @@ func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
 	default:
 		if resp := s.backend.Do(ipc.Request{Cmd: ipc.CmdMoveTo, Pan: &pan, Tilt: &tilt}); resp.OK {
 			out["ok"] = true
-			out["message"] = fmt.Sprintf("Lens moved to pan %d, tilt %d. Not saved yet.", pan, tilt)
+			msg := fmt.Sprintf("Lens moved to pan %d, tilt %d. Not saved yet.", pan, tilt)
+			if st := s.backend.Status(); st != nil && st.Tracking && st.Camera == "in-use" {
+				msg += " Tracking is paused while you adjust; it comes back when you save, or after 2 minutes."
+			}
+			out["message"] = msg
 		} else {
 			w.WriteHeader(http.StatusConflict)
 			out["message"] = "Lens not moved: " + resp.Error + "."

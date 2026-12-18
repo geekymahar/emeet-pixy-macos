@@ -652,3 +652,66 @@ func TestMoveToChecksRangeAndLensState(t *testing.T) {
 		t.Fatalf("parked: err = %v", err)
 	}
 }
+
+func TestPreviewPausesTrackingAndSavingRestoresIt(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeTracking}
+	cfg := quickConfig() // tracking preferred
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+
+	if err := s.MoveTo(5, 10); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeSets(cam); len(got) != 1 || got[0] != ModeIdle || !s.PreviewPaused() {
+		t.Fatalf("first preview: mode writes %v, paused %v; want one idle write", got, s.PreviewPaused())
+	}
+	if err := s.MoveTo(6, 10); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeSets(cam); len(got) != 1 {
+		t.Fatalf("second preview wrote the mode again: %v", got)
+	}
+
+	cfg.OperatingPan, cfg.OperatingTilt = 6, 10
+	s.UpdateConfig(cfg) // what saving the settings page does
+	if got := waitModeSets(cam, 2); len(got) != 2 || got[1] != ModeTracking || s.PreviewPaused() {
+		t.Fatalf("after save: mode writes %v, paused %v; want tracking restored", got, s.PreviewPaused())
+	}
+}
+
+func TestPreviewLeavesManualFramingAlone(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeIdle}
+	cfg := quickConfig()
+	cfg.TrackingOnWake = false
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.MoveTo(5, 10); err != nil {
+		t.Fatal(err)
+	}
+	s.UpdateConfig(cfg)
+	time.Sleep(fast.ModeQuiet + 40*time.Millisecond)
+	if got := modeSets(cam); len(got) != 0 || s.PreviewPaused() {
+		t.Fatalf("manual framing: mode writes %v", got)
+	}
+}
+
+func TestUnsavedPreviewRestoresTrackingAfterTheTimeLimit(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeTracking}
+	timing := fast
+	timing.PreviewHold = 60 * time.Millisecond
+	s := New(cam, &memStore{}, quickConfig(), config.State{}, timing, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.MoveTo(5, 10); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitModeSets(cam, 2); len(got) != 2 || got[0] != ModeIdle || got[1] != ModeTracking {
+		t.Fatalf("mode writes = %v, want idle then tracking", got)
+	}
+}
