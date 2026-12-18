@@ -38,7 +38,7 @@
   <div class="row">
     <div>
       <h3>Hardware Privacy Mode</h3>
-      <p>The camera’s own privacy mode. It stops the picture for every app, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+      <p>The camera’s own privacy mode. It stops the picture for every app and mutes the camera’s microphone, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

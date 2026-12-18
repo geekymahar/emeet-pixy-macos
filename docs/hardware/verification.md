@@ -179,13 +179,28 @@ What tests 59, 60 and 62 mean together: a framing mode can only be set while an 
 
 Not seen by anyone: whether automatic framing centres a face, what the looks do to the picture, and whether an app receives any picture in the 0.3 s of test 61.
 
+## Session 8 (2026-12-18): the microphone is muted in the firmware's privacy mode
+
+The owner reported no input level while the lens was parked. Measured with `pixyprobe mic-level` (peak and RMS only, nothing stored) while a system sound played through the Mac's speakers.
+
+| # | Test | Result |
+|---|---|---|
+| 65 | Level by firmware mode | mode 2 (privacy): RMS about -78 dBFS, peak -65, the same with and without sound, so muted. Mode 3 or 1: RMS about -38, peak -14 with the sound. True at tilt 0 and at tilt -90 |
+| 66 | Parking alone | the firmware enters mode 2 by itself at tilt -90, -84 and -80, so the service as built until now muted the microphone on every park. At -70 it stayed in mode 3 |
+| 67 | Idle write while parked | mode reads 3, microphone live, lens stays at -90; still so 15 s later |
+| 68 | Service with the fix, 5 automatic cycles | one idle write about 0.4 s after each park; mode 3 from the moment the lens arrived; level live while parked (RMS -38.6); streams started in mode 1 as before |
+| 69 | Hardware Privacy Mode held by the user | microphone muted (RMS -78.7). This is the camera's behaviour and the service does not change it |
+| 70 | Automatic framing, owner in view | fail, reported by the owner: the lens rose and stayed at one position; it did not follow, with the camera's gesture tracking on or off. Mode read 1 and the UVC position read 0, 0 throughout. Cause not found |
+
+Earlier sessions said the microphone "stays available" while parked and in Privacy Mode. That was presence in macOS only; the level had not been measured, and it was wrong for sound.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
-2. Microphone input level while parked and while in hardware Privacy Mode (test 64). macOS reports the microphone present and usable by apps in both states; the level itself is unmeasured.
+2. Why automatic framing does not follow a face (test 70). Next check: service stopped, camera replugged, gesture tracking tried, to see whether this project's commands are the cause.
 3. Tests in row 17.
 4. Does tracking move the lens out of the parked zone by itself during a long call?
 5. Whether a frame reaches the app in the 0.3 s before Privacy Mode is restored (test 61), and what the app shows afterwards.
-6. Whether automatic framing centres a face, and what each picture look does to the image (needs a person in view).
+6. What each picture look does to the image (needs a person in view).
 7. Why a mode write in mid-stream sometimes stops the stream (test 62), and whether the same happens in apps other than Photo Booth.
 8. Sleep and wake, unplug and replug, log out and in on hardware.

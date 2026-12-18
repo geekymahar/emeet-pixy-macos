@@ -104,4 +104,7 @@ The same controls are on the dashboard.
 
 ## Microphone
 
-Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting app. Parking the lens and hardware Privacy Mode do not remove the microphone from macOS.
+Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting app.
+
+- With the lens parked by Smart Parking the microphone works. It is silent for up to about 3 seconds while the lens moves down.
+- In hardware Privacy Mode the camera mutes its own microphone. That is how the camera is built; use Smart Parking when you want the lens away and the microphone on.

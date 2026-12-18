@@ -432,7 +432,7 @@ func TestSetTrackingAppliesNowWhenLensIsUp(t *testing.T) {
 }
 
 func TestSetTrackingWhileParkedWaitsForWake(t *testing.T) {
-	cam := &fakeCamera{present: true, known: true, mode: 2, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	cam := &fakeCamera{present: true, known: true, mode: 3, pos: Position{Tilt: -90 * ArcsecPerDegree}}
 	s, _ := start(t, cam, quickConfig(), config.State{})
 	s.Resync()
 	waitState(t, s, automation.Parked)
@@ -581,5 +581,44 @@ func TestNudgeIsRefusedWhenParkedOrPrivate(t *testing.T) {
 	}
 	if _, n := cam2.lastMove(); n != 0 {
 		t.Fatal("lens moved in Privacy Mode")
+	}
+}
+
+func TestParkedCameraIsTakenOutOfFirmwarePrivacySoTheMicStaysLive(t *testing.T) {
+	// Found parked at start, with the firmware reporting privacy by itself.
+	cam := &fakeCamera{present: true, known: true, mode: ModePrivacy, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("mode writes = %v, want one idle write", got)
+	}
+	if p, _ := cam.Position(); p.Tilt != -90*ArcsecPerDegree {
+		t.Fatal("lens moved")
+	}
+
+	// Parked by the service: the firmware enters privacy after the move.
+	cam2 := &fakeCamera{present: true, known: true, mode: 3}
+	s2, _ := start(t, cam2, quickConfig(), config.State{})
+	s2.Resync()
+	waitState(t, s2, automation.Parked)
+	cam2.mu.Lock()
+	cam2.mode = ModePrivacy
+	cam2.mu.Unlock()
+	if got := waitModeSets(cam2, 1); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("after a park: mode writes = %v, want one idle write", got)
+	}
+}
+
+func TestHeldPrivacyIsNotReleasedForTheMic(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: ModePrivacy}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s, _ := start(t, cam, cfg, config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+	time.Sleep(fast.ModeQuiet + fast.ParkSettle + 60*time.Millisecond)
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("Privacy Mode the user asked for was changed: %v", got)
 	}
 }

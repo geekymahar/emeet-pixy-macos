@@ -208,7 +208,46 @@ func (s *Service) park() error {
 	}
 	s.markZoneMove()
 	time.Sleep(s.timing.ParkSettle)
+	s.spawn(s.keepMicLive)
 	return nil
+}
+
+// keepMicLive takes the firmware out of the privacy mode it enters by
+// itself when the lens is parked. In that mode the camera mutes its
+// microphone (docs/hardware/verification.md, tests 65 to 67), which Smart
+// Parking must not do. An idle write releases it and the lens stays down.
+//
+// It does nothing when the user asked for Privacy Mode, and nothing while
+// an app is streaming: the firmware leaves privacy by itself on stream
+// start, and a write in mid-stream can stop the video (test 62).
+func (s *Service) keepMicLive() {
+	// The firmware enters privacy a moment after the lens arrives, and may
+	// ignore a write sent too early, so watch for a while instead of
+	// writing once.
+	step := s.timing.ParkSettle / 2
+	for waited := time.Duration(0); waited < 2*s.timing.ModeQuiet; waited += step {
+		s.mu.Lock()
+		held := s.machine.Privacy()
+		s.mu.Unlock()
+		if held {
+			return
+		}
+		if inUse, known := s.hw.CameraInUse(); known && inUse {
+			return
+		}
+		mode, err := s.hw.Mode()
+		if err != nil {
+			return
+		}
+		if mode == ModePrivacy {
+			if err := s.hw.SetMode(ModeIdle); err != nil {
+				s.log.Warn("could not release the firmware's privacy mode; the microphone may be muted", "error", err.Error())
+				return
+			}
+			s.log.Info("released the firmware's own privacy mode so the microphone stays live")
+		}
+		time.Sleep(step)
+	}
 }
 
 // wake returns the lens to the remembered or configured position. It writes
@@ -474,6 +513,8 @@ func (s *Service) Resync() {
 		if err := s.hw.SetMode(ModePrivacy); err != nil {
 			s.log.Warn("could not restore privacy mode", "error", err.Error())
 		}
+	case !held && mode == ModePrivacy:
+		s.spawn(s.keepMicLive)
 	}
 	// A privacy reading that the user did not ask for is not treated as a
 	// choice: the firmware reports privacy by itself while parked, and keeps
