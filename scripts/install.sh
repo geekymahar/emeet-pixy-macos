@@ -26,7 +26,7 @@ install -m 755 bin/pixyd bin/pixyctl "$dest/"
 cat <<MSG
 
 To use pixyctl from any Terminal window, add this line to ~/.zshrc:
-  alias pixyctl="\$HOME/Library/Application Support/PixyForMacOS/bin/pixyctl"
+  alias pixyctl='"\$HOME/Library/Application Support/PixyForMacOS/bin/pixyctl"'
 
 Then:  pixyctl status      pixyctl dashboard      pixyctl doctor
 Quit EMEET STUDIO while this runs: it keeps the camera busy.

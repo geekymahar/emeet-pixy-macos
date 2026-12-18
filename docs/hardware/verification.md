@@ -192,12 +192,16 @@ The owner reported no input level while the lens was parked. Measured with `pixy
 | 69 | Hardware Privacy Mode held by the user | microphone muted (RMS -78.7). This is the camera's behaviour and the service does not change it |
 | 70 | Automatic framing, owner in view | fail, reported by the owner: the lens rose and stayed at one position; it did not follow, with the camera's gesture tracking on or off. Mode read 1 and the UVC position read 0, 0 throughout. Cause not found |
 
+| 71 | Tracking with the service stopped, after a replug | pass, seen by the owner: the lens followed in Photo Booth. Status light: blue with tracking on, green with tracking off. Mode read 1 and the UVC position read 0, 0 while the lens was moving, so `GET_CUR` does not show where tracking has pointed the lens |
+
+| 72 | Automatic framing through a full park and wake cycle, service running | pass, seen by the owner: after Photo Booth was quit the lens parked; when it was reopened the lens rose and tracking resumed without the gesture, light blue. The failure in test 70 did not recur; its cause was not pinned down (the camera had received many idle writes from the test tools before it) |
+
 Earlier sessions said the microphone "stays available" while parked and in Privacy Mode. That was presence in macOS only; the level had not been measured, and it was wrong for sound.
 
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
-2. Why automatic framing does not follow a face (test 70). Next check: service stopped, camera replugged, gesture tracking tried, to see whether this project's commands are the cause.
+2. Why automatic framing once did not follow a face (test 70). It worked in tests 71 and 72; watch for it in daily use.
 3. Tests in row 17.
 4. Does tracking move the lens out of the parked zone by itself during a long call?
 5. Whether a frame reaches the app in the 0.3 s before Privacy Mode is restored (test 61), and what the app shows afterwards.
