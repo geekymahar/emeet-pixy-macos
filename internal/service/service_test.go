@@ -622,3 +622,33 @@ func TestHeldPrivacyIsNotReleasedForTheMic(t *testing.T) {
 		t.Fatalf("Privacy Mode the user asked for was changed: %v", got)
 	}
 }
+
+func TestMoveToChecksRangeAndLensState(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.MoveTo(12, -7); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := cam.Position(); p != (Position{Pan: 12 * ArcsecPerDegree, Tilt: -7 * ArcsecPerDegree}) {
+		t.Fatalf("position = %+v", p)
+	}
+	_, before := cam.lastMove()
+	for _, bad := range [][2]int{{config.PanLimit + 1, 0}, {-config.PanLimit - 1, 0}, {0, config.OperatingTiltMin - 1}, {0, config.OperatingTiltMax + 1}, {0, -90}} {
+		if err := s.MoveTo(bad[0], bad[1]); !errors.Is(err, ErrOutOfRange) {
+			t.Errorf("MoveTo(%d, %d) = %v, want out of range", bad[0], bad[1], err)
+		}
+	}
+	if _, n := cam.lastMove(); n != before {
+		t.Fatal("an out-of-range request moved the lens")
+	}
+
+	parked := &fakeCamera{present: true, known: true, mode: 3, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s2, _ := start(t, parked, quickConfig(), config.State{})
+	s2.Resync()
+	waitState(t, s2, automation.Parked)
+	if err := s2.MoveTo(0, 0); !errors.Is(err, ErrLensNotUp) {
+		t.Fatalf("parked: err = %v", err)
+	}
+}

@@ -373,13 +373,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.saveSettings(w, r, id)
 	case path == "/action" && post:
 		s.action(w, r, id)
+	case path == "/preview" && post:
+		s.preview(w, r)
 	case path == "/logout" && post:
 		s.mu.Lock()
 		delete(s.sessions, id)
 		s.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
-	case path == "/" || path == "/settings" || path == "/status.json" || path == "/action" || path == "/logout":
+	case path == "/" || path == "/settings" || path == "/status.json" || path == "/action" || path == "/preview" || path == "/logout":
 		w.Header().Set("Allow", map[bool]string{true: "GET", false: "POST"}[post])
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 	default:
@@ -544,6 +546,30 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		s.setFlash(id, "Not done: "+resp.Error, true)
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+// preview points the lens at the operating position being edited on the
+// settings page, so the user can see what the numbers mean before saving.
+// Nothing is stored. The answer is a short JSON message for the page script.
+func (s *Server) preview(w http.ResponseWriter, r *http.Request) {
+	pan, errP := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("operating_pan_degrees")))
+	tilt, errT := strconv.Atoi(strings.TrimSpace(r.PostForm.Get("operating_tilt_degrees")))
+	w.Header().Set("Content-Type", "application/json")
+	out := map[string]any{"ok": false}
+	switch {
+	case errP != nil || errT != nil:
+		w.WriteHeader(http.StatusBadRequest)
+		out["message"] = "Pan and tilt must be whole numbers."
+	default:
+		if resp := s.backend.Do(ipc.Request{Cmd: ipc.CmdMoveTo, Pan: &pan, Tilt: &tilt}); resp.OK {
+			out["ok"] = true
+			out["message"] = fmt.Sprintf("Lens moved to pan %d, tilt %d. Not saved yet.", pan, tilt)
+		} else {
+			w.WriteHeader(http.StatusConflict)
+			out["message"] = "Lens not moved: " + resp.Error + "."
+		}
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 type delayOption struct {

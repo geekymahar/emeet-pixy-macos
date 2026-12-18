@@ -36,6 +36,6 @@
     <span>This page is served from this Mac only and loads nothing from the internet.</span>
   </div>
 </footer>
-{{if .AutoRefresh}}<script src="/static/app.js" defer></script>{{end}}
+{{if ne .Page "locked"}}<script src="/static/app.js" defer></script>{{end}}
 </body>
 </html>{{end}}

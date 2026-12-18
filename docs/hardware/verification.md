@@ -196,6 +196,8 @@ The owner reported no input level while the lens was parked. Measured with `pixy
 
 | 72 | Automatic framing through a full park and wake cycle, service running | pass, seen by the owner: after Photo Booth was quit the lens parked; when it was reopened the lens rose and tracking resumed without the gesture, light blue. The failure in test 70 did not recur; its cause was not pinned down (the camera had received many idle writes from the test tools before it) |
 
+| 73 | Settings page: live lens preview | pass in one browser on the real camera: changing pan and tilt moved the lens within about half a second and the position read back as entered (-8, 28, then -10, 30); an out-of-range number moved nothing; nothing was saved to the settings file |
+
 Earlier sessions said the microphone "stays available" while parked and in Privacy Mode. That was presence in macOS only; the level had not been measured, and it was wrong for sound.
 
 ## Still open

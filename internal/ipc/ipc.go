@@ -32,6 +32,7 @@ const (
 	CmdAutomation = "automation" // needs On
 	CmdDashboard  = "dashboard"  // answers with a one-time sign-in URL
 	CmdMove       = "move"       // Arg: left, right, up, down, center
+	CmdMoveTo     = "move-to"    // Pan and Tilt in whole degrees
 	CmdSavePos    = "save-position"
 	CmdLook       = "look"    // Arg: brighter, studio, soft; needs On
 	CmdPicture    = "picture" // answers with the picture controls
@@ -39,9 +40,11 @@ const (
 
 // Request is one command.
 type Request struct {
-	Cmd string `json:"cmd"`
-	On  *bool  `json:"on,omitempty"`
-	Arg string `json:"arg,omitempty"`
+	Cmd  string `json:"cmd"`
+	On   *bool  `json:"on,omitempty"`
+	Arg  string `json:"arg,omitempty"`
+	Pan  *int   `json:"pan,omitempty"`
+	Tilt *int   `json:"tilt,omitempty"`
 }
 
 // PictureControl is one camera picture control, in the camera's units.

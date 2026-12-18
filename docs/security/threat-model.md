@@ -77,3 +77,4 @@ Known limits:
 - Lens buttons move 5 degrees per press inside the configured pan and tilt limits, never into the parked zone, and are refused while parked or in hardware Privacy Mode.
 - Picture looks change settings inside the camera. The service still opens no video or audio session, so it cannot see a face; real retouching or background effects would need a virtual camera (a system extension), which this project does not install.
 - `pixyprobe mic-level` is a test tool, not part of the service. It opens the microphone for at most 10 s, prints two level numbers and stores nothing.
+- The settings page can point the lens at the position being edited (`POST /preview`). It has the same session, origin and form-token checks as every other change, takes two whole numbers, refuses anything outside the operating limits (so it cannot reach the parked zone), and stores nothing.

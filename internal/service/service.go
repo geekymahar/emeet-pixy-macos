@@ -383,6 +383,25 @@ func (s *Service) Nudge(panSteps, tiltSteps int) error {
 	return s.hw.Move(target)
 }
 
+// ErrOutOfRange is returned for a lens position outside the allowed limits.
+var ErrOutOfRange = errors.New("that position is outside the allowed range")
+
+// MoveTo points the lens at a position given in whole degrees. Unlike the
+// gimbal's own clamp it refuses a value outside the operating limits, so a
+// preview can never reach the parked zone.
+func (s *Service) MoveTo(panDeg, tiltDeg int) error {
+	if panDeg < -config.PanLimit || panDeg > config.PanLimit || tiltDeg < config.OperatingTiltMin || tiltDeg > config.OperatingTiltMax {
+		return ErrOutOfRange
+	}
+	s.mu.Lock()
+	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
+	s.mu.Unlock()
+	if blocked {
+		return ErrLensNotUp
+	}
+	return s.hw.Move(Position{Pan: int32(panDeg) * ArcsecPerDegree, Tilt: int32(tiltDeg) * ArcsecPerDegree})
+}
+
 // LensPosition reads where the lens points now.
 func (s *Service) LensPosition() (Position, error) { return s.hw.Position() }
 

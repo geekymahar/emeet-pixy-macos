@@ -95,7 +95,7 @@ pixyctl look brighter on    # also studio, soft; "off" to remove
 pixyctl picture             # what the camera's picture controls are set to
 ```
 
-The same controls are on the dashboard.
+The same controls are on the dashboard. On the Settings page, changing Operating tilt or Operating pan moves the lens straight away so you can see the result in a camera app; the numbers are kept only when you press Save settings.
 
 - Automatic framing is done by the camera. It centres the face; it cannot be told to keep you on the left or right. For that, use manual framing and point the lens so that you sit where you want.
 - Switching framing while an app is using the camera can stop that app's video until you restart the camera in the app. Switch before the call when you can.

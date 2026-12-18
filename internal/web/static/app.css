@@ -116,3 +116,4 @@ footer .container { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--s
   .bar nav a, .btn-quiet { padding-inline: var(--space-xs); }
   .reading-value { font-size: var(--text-2xl); }
 }
+.preview-note { margin: 0 var(--space-lg) var(--space-sm); }

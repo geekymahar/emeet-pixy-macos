@@ -166,6 +166,14 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(err)
 		}
 		return ipc.Response{OK: true}
+	case ipc.CmdMoveTo:
+		if req.Pan == nil || req.Tilt == nil {
+			return ipc.Response{Error: "move-to needs pan and tilt in degrees"}
+		}
+		if err := c.svc.MoveTo(*req.Pan, *req.Tilt); err != nil {
+			return fail(err)
+		}
+		return ipc.Response{OK: true}
 	case ipc.CmdSavePos:
 		if st := c.svc.Status(); !st.Connected || st.Parked || st.Privacy {
 			return fail(service.ErrLensNotUp)
