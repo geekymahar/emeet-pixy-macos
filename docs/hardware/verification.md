@@ -1,0 +1,128 @@
+# Hardware verification log
+
+This file records what was checked on real hardware, how, and what is still open. A feature may be advertised only if it has a "verified" row here or is clearly labelled unverified.
+
+Status words: **verified** (observed directly), **device-reported** (the device accepted the command and reports the new value, but nobody looked at the lens), **blocked**, **not tested**.
+
+No serial numbers, location IDs or device UIDs are recorded here.
+
+## Test setup
+
+| Item | Value |
+|---|---|
+| Camera | EMEET PIXY, USB `328f:00c0`, device release `0x2004` |
+| Computer | Apple Silicon Mac, macOS 27.2 |
+| Tool | `tests/hardware/pixyprobe` (whitelisted commands only) |
+| Other software running | Session 1: EMEET STUDIO open. Session 2: EMEET STUDIO closed |
+| Camera client used for tests | Photo Booth, opened and closed by script |
+
+## Device layout (session 1, 2026-12-16)
+
+| Part | Finding |
+|---|---|
+| USB interfaces | 0 VideoControl, 1 VideoStreaming, 2 AudioControl, 3 AudioStreaming, 4 HID |
+| HID | Vendor usage page `0x83`, report ID `0x09`, 32-byte input and output reports (ID included) |
+| UVC camera terminal | ID 1, controls `0x020e6a`: pan/tilt absolute yes, zoom absolute yes, pan/tilt relative no |
+| UVC processing unit | ID 3, controls `0x00177f` |
+| UVC extension units | 1 (not used) |
+| Pan range | −540000 to 540000 arc-seconds (±150°), step 3600 |
+| Tilt range | −324000 to 324000 arc-seconds (±90°), step 3600 |
+| Zoom | reported current value 100 |
+| Microphone | one USB input device, 1 input stream, 48 kHz |
+
+The ranges match upstream's Linux V4L2 values exactly.
+
+## Results (sessions 1 and 2, 2026-12-16)
+
+| # | Test | Result | Evidence |
+|---|---|---|---|
+| 1 | Find the camera by vendor and product ID without privileges | verified | `pixyprobe info` lists HID, UVC, video and audio parts as a normal user |
+| 2 | Read gimbal position and ranges over UVC without root, driver or camera permission | verified | `ptz get` works through the VideoControl interface, also while an app is streaming |
+| 3 | Park: tilt to −90° over UVC | verified | `SET_CUR` accepted in 6 of 6 attempts; `GET_CUR` reads −324000; the owner looked at the camera and confirmed the lens points down |
+| 4 | Restore: tilt back to 0° | device-reported | `SET_CUR` accepted in 5 of 5 attempts; `GET_CUR` reads 0 |
+| 5 | Microphone stays present while parked | verified (presence only) | CoreAudio device alive with 1 input stream after every park and restore |
+| 6 | Microphone still delivers sound while parked or in Privacy Mode | not tested | Manual: watch the input level in System Settings → Sound. The service never records audio |
+| 7 | See whether the camera is in use without opening it | verified | `kCMIODevicePropertyDeviceIsRunningSomewhere`, PIXY selected by model UID, no capture session |
+| 8 | Event when an app starts the camera | verified | 5 of 5 starts reported, 0.9–1.3 s after the app was launched (includes app start-up time) |
+| 9 | Event when the app stops the camera | verified | 4 of 4 quits reported, about 0.2 s after the quit command |
+| 10 | Camera start is detected while parked | verified | Start event arrived with tilt at −90°; the stream started normally |
+| 11 | HID queries with EMEET STUDIO closed | verified | `mode`, `devmode`, `audio`, `gesture`, `motorpos` answer. `track`, `ver`, `devver`, `funcsta`, `micmute` do not answer on this firmware |
+| 12 | HID with EMEET STUDIO open | blocked | `IOHIDDeviceOpen` fails with `0xe00002c5` (exclusive access) |
+| 13 | Set hardware Privacy Mode over HID | verified (read-back) | After the write, `mode` reads 2 |
+| 14 | Microphone present in hardware Privacy Mode | verified (presence only) | CoreAudio device stayed alive, no device-list event. Sound delivery is test 6 |
+| 15 | Set tracking and idle over HID during a normal stream | verified (read-back) | `mode` reads 1 and 0; the stream kept running; no audio event |
+| 16 | Mode writes soon after leaving the parked position | **problem found** | Once: idle then tracking written 3.4 s and 4.6 s after tilt −90° → 0°. The video stream stopped 0.3 s later and macOS reported an audio device-list change 3 s after that. Not yet reproduced or isolated |
+| 17 | Unplug and replug, sleep and wake, other apps (FaceTime, Zoom, Teams, browsers) | not tested | Later sessions |
+
+## Firmware behaviour observed
+
+These are observations from the mode query (`09 01 01 01`, byte 8). Upstream documents values 0, 1 and 2 only.
+
+| Situation | Mode read |
+|---|---|
+| No app streaming, lens level | 3 (not documented upstream; looks like a standby state) |
+| No app streaming, tilt at −90° | 2 (the firmware reports privacy by itself) |
+| App starts streaming, lens level | the last mode written: 1 tracking or 0 idle |
+| App starts streaming while tilt is −90° | 1 or 0, and the tilt stays at −90° |
+| Idle or tracking written while nothing is streaming | still 3; the value takes effect when a stream starts |
+
+Response framing seen: 4-byte head echo, then two 16-bit big-endian fields that look like a count and the payload length, then the payload at byte 8. `GET_MOTOR_POS` returned a 2-byte payload, not the three floats upstream expects, so it is not used.
+
+## What this means
+
+- **Smart Parking is feasible with standard UVC only.** Park and restore need no vendor command, no root and no driver.
+- **The camera does not raise itself.** When an app starts the stream while parked, the lens stays down until we send the tilt. The service is needed for the wake, and macOS tells us about the start in time.
+- **The firmware remembers the last mode.** Tracking resumes by itself when a stream starts. The wake path therefore does not need to write a mode, which avoids the problem in test 16. Rule for the state machine: no HID mode write within several seconds of entering or leaving the parked zone.
+- **The microphone is a separate USB audio function.** It stayed present through parking, waking and hardware Privacy Mode. Whether it still delivers sound in each state is the one manual test left (test 6).
+- **EMEET STUDIO conflicts.** It holds HID exclusively and keeps the camera open. With it running, only manual park and restore work.
+- Upstream measured on Linux that tilt at or below −85° covers the lens. We did not capture frames, so the visual confirmation is test 3.
+
+## Session 3 (2026-12-18): the service itself
+
+`pixyd` ran in the foreground against the real camera with default settings (10 s timeout). Photo Booth was opened and quit twice by script. EMEET STUDIO was closed. The owner was not watching the lens; positions are from the service log and the device read-back.
+
+| # | Test | Result | Evidence |
+|---|---|---|---|
+| 18 | Service finds the camera at start and picks the right state | verified | Log: `disconnected → parking-pending` within 50 ms |
+| 19 | App starts the camera during the timeout: parking is cancelled | verified | `parking-pending → active` |
+| 20 | App stops the camera: park after the timeout | verified | `active → parking-pending`, then `parking` exactly 10.0 s later, `parked` 2.5 s after that; tilt read back as −90° afterwards |
+| 21 | App starts the camera while parked: wake | verified | `parked → waking → active` in 1.6 s (1.5 s of that is the fixed settle wait) |
+| 22 | Second full cycle | verified | Same transitions and timings |
+| 23 | Clean shutdown on SIGTERM | verified | Log: `pixyd stopped`, process gone |
+| 24 | State file | verified | `state.json` holds the saved position and privacy flag only, mode 0600 |
+
+Measured after about one minute of running, parked and idle: resident memory 16.7 MB, CPU 0.0%, 0.07 s CPU time in total. Binary size 4.4 MB (arm64, not stripped). These are single measurements, not a benchmark.
+
+## Session 4 (2026-12-18): Privacy Mode and the command line
+
+Real hardware, EMEET STUDIO closed, Photo Booth as the camera app. Readings taken with the probe and with `pixyctl status`. The owner was not watching; nothing here is a visual check.
+
+| # | Test | Result |
+|---|---|---|
+| 25 | `pixyctl status`, `devices`, `doctor` against the running service | pass: model, USB ID, state, microphone and control channel reported; no serial number or path in the output |
+| 26 | Second `pixyd` started while one runs | pass: refuses to start |
+| 27 | Privacy written with the lens up and no stream, then an app starts the camera | firmware leaves Privacy Mode by itself: mode reads 0 while streaming and 3 after the stream stops. Privacy does not survive a stream start |
+| 28 | Privacy written while an app is streaming | mode reads 2 and macOS reports the camera as no longer in use. The stream stops. Microphone device still alive |
+| 29 | Idle written after test 28, app still open | mode reads 3; the stream does not come back until the app restarts it |
+| 30 | Lens parked, then raised with no stream | mode keeps reading 2 for at least 11 s with the lens at 0°, until a stream starts |
+| 31 | `pixyctl privacy on`, then Photo Booth opened (service running) | pass: state stays `hardware-privacy`, mode reads 2 14 s after the app opened, camera not in use. The service applied privacy again |
+| 32 | `pixyctl park` and `pixyctl wake` while Privacy Mode is on | pass: both refused with a message; lens not moved |
+| 33 | `pixyctl privacy off` | pass: state `idle`, mode reads 3 |
+| 34 | `pixyctl tracking off/on`, `automation off/on` | accepted and shown in status. Whether tracking really starts and stops was not observed |
+
+What tests 27 to 30 changed in the design:
+
+- A mode reading of 2 does not prove the user asked for privacy (test 30). The service treats Privacy Mode as held only when it was requested through `pixyctl` (later also the dashboard). A privacy state set by another program is not detected.
+- Because the firmware drops Privacy Mode when a stream starts (test 27), the service writes it again on every camera start while it is held (test 31). There is a short window, not measured, between the stream start and the second write.
+- Leaving Privacy Mode uses an idle write; a tracking write follows after the quiet period if tracking is preferred.
+
+## Still open
+
+1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
+2. Input level meter moves while parked, and while in hardware Privacy Mode.
+3. Reproduce and isolate test 16.
+4. Tests in row 17.
+5. Does tracking move the lens out of the parked zone by itself during a long call? (Tilt stayed at 0° during 4 s of tracking with nobody in view.)
+6. How long the window in test 31 is, and whether any frame reaches the app in it.
+7. Whether tracking really starts and stops after `pixyctl tracking on/off` (needs a person in view).
+8. `pixyctl park` and `wake` with Privacy Mode off were covered by simulated tests and by the automatic cycle in session 3, but not run by hand on hardware.

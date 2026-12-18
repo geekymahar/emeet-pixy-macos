@@ -1,0 +1,165 @@
+//go:build darwin
+
+// Package darwin is the macOS implementation of the hardware interfaces.
+// All framework calls live in bridge.m; this file only converts types.
+package darwin
+
+/*
+#cgo CFLAGS: -fobjc-arc -Wall
+#cgo LDFLAGS: -framework Foundation -framework IOKit -framework CoreMediaIO -framework CoreAudio
+#include "bridge.h"
+*/
+import "C"
+
+import (
+	"errors"
+	"runtime"
+	"sync"
+)
+
+// Errors returned by hardware calls.
+var (
+	ErrNotFound = errors.New("no compatible camera found")
+	ErrBusy     = errors.New("another app (usually EMEET STUDIO) holds the camera's control channel")
+	ErrIO       = errors.New("the camera did not accept the command")
+	ErrTimeout  = errors.New("the camera did not answer")
+	ErrArgument = errors.New("value not allowed")
+)
+
+func toErr(rc C.int) error {
+	switch rc {
+	case C.PIXY_OK:
+		return nil
+	case C.PIXY_ERR_NOT_FOUND:
+		return ErrNotFound
+	case C.PIXY_ERR_BUSY:
+		return ErrBusy
+	case C.PIXY_ERR_TIMEOUT:
+		return ErrTimeout
+	case C.PIXY_ERR_ARG:
+		return ErrArgument
+	default:
+		return ErrIO
+	}
+}
+
+// EventKind is a change reported by macOS.
+type EventKind int
+
+const (
+	DeviceArrived EventKind = iota + 1
+	DeviceRemoved
+	CameraChanged
+	AudioChanged
+	WillSleep
+	DidWake
+)
+
+// PTZ is the gimbal position and limits in arc-seconds (3600 per degree).
+type PTZ struct {
+	Pan, Tilt        int32
+	PanMin, PanMax   int32
+	TiltMin, TiltMax int32
+}
+
+// Camera is the connected webcam. One command runs at a time.
+type Camera struct {
+	mu sync.Mutex
+}
+
+// Present reports whether a compatible camera is attached, and its USB product ID.
+func (c *Camera) Present() (bool, int) {
+	var pid C.int
+	if C.pixy_present(&pid) != C.PIXY_OK {
+		return false, 0
+	}
+	return true, int(pid)
+}
+
+// PTZ reads the gimbal position and limits.
+func (c *Camera) PTZ() (PTZ, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var p C.pixy_ptz
+	if err := toErr(C.pixy_ptz_get(&p)); err != nil {
+		return PTZ{}, err
+	}
+	return PTZ{
+		Pan: int32(p.pan), Tilt: int32(p.tilt),
+		PanMin: int32(p.pan_min), PanMax: int32(p.pan_max),
+		TiltMin: int32(p.tilt_min), TiltMax: int32(p.tilt_max),
+	}, nil
+}
+
+// Move sets pan and tilt. Values are clamped to the device limits.
+func (c *Camera) Move(pan, tilt int32) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return toErr(C.pixy_ptz_set(C.int32_t(pan), C.int32_t(tilt)))
+}
+
+// Mode reads the camera mode: 0 idle, 1 tracking, 2 privacy, 3 standby.
+func (c *Camera) Mode() (uint8, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// The bridge runs a CFRunLoop on the calling thread while it waits.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var m C.uint8_t
+	if err := toErr(C.pixy_mode_get(&m)); err != nil {
+		return 0, err
+	}
+	return uint8(m), nil
+}
+
+// SetMode writes the camera mode: 0 idle, 1 tracking, 2 privacy.
+func (c *Camera) SetMode(mode uint8) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return toErr(C.pixy_mode_set(C.uint8_t(mode)))
+}
+
+// InUse reports whether any app is using the camera. known is false when
+// the camera is absent or macOS gave no answer.
+func (c *Camera) InUse() (inUse, known bool) {
+	switch C.pixy_camera_in_use() {
+	case 1:
+		return true, true
+	case 0:
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+// Mic reports whether the camera's microphone is present and whether some
+// app is recording from it. It never opens the microphone.
+func (c *Camera) Mic() (present, inUse bool) {
+	var p, u C.int
+	C.pixy_mic_state(&p, &u)
+	return p != 0, u != 0
+}
+
+var (
+	sinkMu sync.Mutex
+	sink   func(EventKind)
+)
+
+// Events starts the macOS listeners and delivers changes to fn. fn is called
+// on a system thread and must not block.
+func Events(fn func(EventKind)) {
+	sinkMu.Lock()
+	sink = fn
+	sinkMu.Unlock()
+	C.pixy_start_events()
+}
+
+//export pixyGoEvent
+func pixyGoEvent(kind C.int) {
+	sinkMu.Lock()
+	fn := sink
+	sinkMu.Unlock()
+	if fn != nil {
+		fn(EventKind(kind))
+	}
+}

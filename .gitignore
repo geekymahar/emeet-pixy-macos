@@ -1,0 +1,57 @@
+# Build output
+/bin/
+/dist/
+/build/
+*.o
+*.a
+*.dSYM/
+/tests/hardware/pixyprobe/pixyprobe
+
+# Go
+/vendor/
+*.test
+*.out
+coverage.*
+
+# Secrets and local environment (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.cer
+*.mobileprovision
+*.keychain*
+
+# Local runtime data, logs and captures
+*.log
+/logs/
+*.sqlite
+*.db
+state.json
+config.local.*
+*.pcap
+*.pcapng
+*.usbdump
+hardware-dump*
+diagnostics-*.zip
+diagnostics-*.tar.gz
+/tmp/
+
+# Unsanitised screenshots stay local; sanitised ones live in docs/assets/
+/screenshots/
+
+# macOS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
+xcuserdata/
+
+# AI agent local settings and session data (project CLAUDE.md and AGENTS.md are tracked)
+.claude/settings.local.json
+.claude/*.local.*
+.claude/projects/
+.claude/todos/
+.codex/

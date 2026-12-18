@@ -1,0 +1,26 @@
+PIXY for macOS
+An independent, unofficial open-source project. It is not affiliated with,
+endorsed by, or sponsored by EMEET.
+
+This project is derived from emeet-pixyd:
+
+  Project:  emeet-pixyd
+  Author:   Lars Artmann
+  Source:   https://github.com/LarsArtmann/emeet-pixyd
+  Licence:  MIT, Copyright (c) 2026 Lars Artmann
+  Audited:  commit 4852588a40d98e0ea8ec6900f83b24e6c998f41a (2026-12-14)
+
+What comes from emeet-pixyd:
+
+  - USB vendor and product IDs of the PIXY family.
+  - The HID report layout and the camera mode bytes (idle, tracking,
+    privacy), including the config-then-commit write sequence.
+  - The finding that a tilt at or below -85 degrees covers the lens, and
+    that mode writes near that position can be dropped by the firmware.
+
+Files that use this material say so in their header. No upstream source file
+is copied verbatim. The macOS integration, the state machine, the service and
+the tools are original to this project.
+
+"EMEET" and "PIXY" are trademarks of their owner. They are used here only to
+say which hardware this software works with.

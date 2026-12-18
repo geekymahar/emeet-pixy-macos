@@ -1,0 +1,58 @@
+// C interface between the Go core and macOS frameworks.
+//
+// Everything here is a fixed, narrow operation. There is no function that
+// takes raw HID or USB bytes from the caller, and none that reads the
+// device serial number.
+#ifndef PIXY_BRIDGE_H
+#define PIXY_BRIDGE_H
+
+#include <stdint.h>
+
+enum {
+    PIXY_OK = 0,
+    PIXY_ERR_NOT_FOUND = 1, // no compatible camera
+    PIXY_ERR_BUSY = 2,      // another app holds the HID interface exclusively
+    PIXY_ERR_IO = 3,        // the transfer failed
+    PIXY_ERR_TIMEOUT = 4,   // no answer from the device
+    PIXY_ERR_ARG = 5,       // value outside the allowed set
+};
+
+enum {
+    PIXY_EV_DEVICE_ARRIVED = 1,
+    PIXY_EV_DEVICE_REMOVED = 2,
+    PIXY_EV_CAMERA_CHANGED = 3,
+    PIXY_EV_AUDIO_CHANGED = 4,
+    PIXY_EV_WILL_SLEEP = 5,
+    PIXY_EV_DID_WAKE = 6,
+};
+
+// Pan and tilt in arc-seconds (3600 per degree), with the device's own limits.
+typedef struct {
+    int32_t pan, tilt;
+    int32_t pan_min, pan_max;
+    int32_t tilt_min, tilt_max;
+} pixy_ptz;
+
+// Is a compatible camera attached? Writes its USB product ID.
+int pixy_present(int *product_id);
+
+// Gimbal over standard UVC camera-terminal controls.
+int pixy_ptz_get(pixy_ptz *out);
+int pixy_ptz_set(int32_t pan, int32_t tilt); // clamped to the device limits
+
+// Camera mode over vendor HID: 0 idle, 1 tracking, 2 privacy (3 is read-only standby).
+int pixy_mode_get(uint8_t *mode);
+int pixy_mode_set(uint8_t mode); // accepts 0, 1, 2 only
+
+// Is any app using the physical camera? 1 yes, 0 no, -1 unknown or absent.
+// Reads a CoreMediaIO property; never opens a capture session.
+int pixy_camera_in_use(void);
+
+// Microphone presence and whether some app is recording from it.
+void pixy_mic_state(int *present, int *in_use);
+
+// Start listeners. Events arrive through the Go function pixyGoEvent.
+// Safe to call once.
+void pixy_start_events(void);
+
+#endif

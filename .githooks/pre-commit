@@ -1,0 +1,14 @@
+#!/bin/bash
+# Blocks a commit that contains personal data or secrets.
+# Enable once per clone:  git config core.hooksPath .githooks
+set -e
+root="$(git rev-parse --show-toplevel)"
+
+"$root/scripts/security/privacy-scan.sh" --staged
+
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks git --staged --redact --no-banner --exit-code 1 "$root"
+else
+  echo "pre-commit: gitleaks is not installed, so the secret scan was skipped."
+  echo "            Install it (brew install gitleaks). CI runs it in any case."
+fi

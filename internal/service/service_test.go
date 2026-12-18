@@ -1,0 +1,429 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
+	"github.com/geekymahar/emeet-pixy-macos/internal/config"
+)
+
+// Simulated integration tests: a fake camera stands in for the hardware.
+
+type fakeCamera struct {
+	mu        sync.Mutex
+	present   bool
+	pos       Position
+	mode      uint8
+	modeErr   error
+	moveErrs  int // fail this many moves, then succeed
+	inUse     bool
+	known     bool
+	moves     []Position
+	modeSets  []uint8
+	modeTimes []time.Time
+	moveTimes []time.Time
+}
+
+func (f *fakeCamera) Present() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.present }
+func (f *fakeCamera) Position() (Position, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.pos, nil
+}
+func (f *fakeCamera) Move(p Position) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.moveErrs > 0 {
+		f.moveErrs--
+		return errors.New("simulated usb failure")
+	}
+	f.pos = p
+	f.moves = append(f.moves, p)
+	f.moveTimes = append(f.moveTimes, time.Now())
+	return nil
+}
+func (f *fakeCamera) Mode() (uint8, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mode, f.modeErr
+}
+func (f *fakeCamera) SetMode(m uint8) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.modeErr != nil {
+		return f.modeErr
+	}
+	f.mode = m
+	f.modeSets = append(f.modeSets, m)
+	f.modeTimes = append(f.modeTimes, time.Now())
+	return nil
+}
+func (f *fakeCamera) CameraInUse() (bool, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.inUse, f.known
+}
+func (f *fakeCamera) setInUse(v bool) { f.mu.Lock(); f.inUse = v; f.mu.Unlock() }
+func (f *fakeCamera) lastMove() (Position, int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if len(f.moves) == 0 {
+		return Position{}, 0
+	}
+	return f.moves[len(f.moves)-1], len(f.moves)
+}
+
+type memStore struct {
+	mu sync.Mutex
+	st config.State
+	n  int
+}
+
+func (m *memStore) SaveState(s config.State) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.st = s
+	m.n++
+	return nil
+}
+func (m *memStore) get() config.State { m.mu.Lock(); defer m.mu.Unlock(); return m.st }
+
+var fast = Timing{ParkSettle: 5 * time.Millisecond, WakeSettle: 5 * time.Millisecond, ModeQuiet: 80 * time.Millisecond}
+
+func start(t *testing.T, cam *fakeCamera, cfg config.Config, st config.State) (*Service, *memStore) {
+	t.Helper()
+	store := &memStore{st: st}
+	s := New(cam, store, cfg, st, fast, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { s.Run(ctx); close(done) }()
+	t.Cleanup(func() { cancel(); <-done })
+	return s, store
+}
+
+func waitState(t *testing.T, s *Service, want automation.State) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if s.Status().State == want {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	t.Fatalf("state = %s, want %s", s.Status().State, want)
+}
+
+func quickConfig() config.Config {
+	c := config.Default()
+	c.ParkTimeoutSeconds = 0 // the machine still waits MinParkDelay
+	return c
+}
+
+func TestParkAndWakeRestoresPosition(t *testing.T) {
+	framing := Position{Pan: 10 * ArcsecPerDegree, Tilt: 5 * ArcsecPerDegree}
+	cam := &fakeCamera{present: true, known: true, pos: framing}
+	s, store := start(t, cam, quickConfig(), config.State{})
+
+	s.Resync()
+	waitState(t, s, automation.ParkPending)
+	waitState(t, s, automation.Parked)
+	if p, n := cam.lastMove(); n != 1 || p.Tilt != -90*ArcsecPerDegree || p.Pan != framing.Pan {
+		t.Fatalf("park move = %+v (%d moves)", p, n)
+	}
+	if st := store.get(); !st.HasSavedPosition || st.SavedPan != framing.Pan || st.SavedTilt != framing.Tilt {
+		t.Fatalf("saved state = %+v", st)
+	}
+
+	cam.setInUse(true)
+	s.CameraChanged()
+	waitState(t, s, automation.Active)
+	if p, n := cam.lastMove(); n != 2 || p != framing {
+		t.Fatalf("wake move = %+v (%d moves), want %+v", p, n, framing)
+	}
+	if len(cam.modeSets) != 0 {
+		t.Fatalf("park and wake wrote modes %v; they must not", cam.modeSets)
+	}
+}
+
+func TestStartWhileParkedKeepsEarlierSavedPosition(t *testing.T) {
+	saved := config.State{HasSavedPosition: true, SavedPan: -7200, SavedTilt: 3600}
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, quickConfig(), saved)
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	if _, n := cam.lastMove(); n != 0 {
+		t.Fatal("moved although already parked")
+	}
+	cam.setInUse(true)
+	s.CameraChanged()
+	waitState(t, s, automation.Active)
+	if p, _ := cam.lastMove(); p != (Position{Pan: -7200, Tilt: 3600}) {
+		t.Fatalf("woke to %+v", p)
+	}
+}
+
+func TestWakeUsesOperatingPositionWhenRestoreIsOff(t *testing.T) {
+	cfg := quickConfig()
+	cfg.RestorePosition = false
+	cfg.OperatingTilt = 10
+	saved := config.State{HasSavedPosition: true, SavedPan: 999, SavedTilt: 999}
+	cam := &fakeCamera{present: true, known: true, inUse: true, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, cfg, saved)
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if p, _ := cam.lastMove(); p != (Position{Tilt: 10 * ArcsecPerDegree}) {
+		t.Fatalf("woke to %+v", p)
+	}
+}
+
+func TestUnknownActivityDoesNotMove(t *testing.T) {
+	cam := &fakeCamera{present: true, known: false}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Unknown)
+	time.Sleep(automation.MinParkDelay + 100*time.Millisecond)
+	if _, n := cam.lastMove(); n != 0 {
+		t.Fatal("moved while camera activity was unknown")
+	}
+}
+
+func TestAbsentCamera(t *testing.T) {
+	cam := &fakeCamera{}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	time.Sleep(20 * time.Millisecond)
+	waitState(t, s, automation.Disconnected)
+}
+
+func TestMoveFailureIsRetried(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, moveErrs: 1, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Waking)
+	waitState(t, s, automation.Active) // first retry is after 1 s
+	if _, n := cam.lastMove(); n != 1 {
+		t.Fatalf("moves = %d, want 1 successful", n)
+	}
+}
+
+func TestPrivacyIsHeldPersistedAndNotWoken(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: 3}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s, store := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Idle)
+
+	s.Post(automation.Event{Kind: automation.EvPrivacyOn})
+	waitState(t, s, automation.HardwarePrivacy)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) && !store.get().PrivacyHeld {
+		time.Sleep(2 * time.Millisecond)
+	}
+	if !store.get().PrivacyHeld {
+		t.Fatal("privacy choice was not persisted")
+	}
+
+	cam.setInUse(true)
+	s.CameraChanged()
+	time.Sleep(50 * time.Millisecond)
+	waitState(t, s, automation.HardwarePrivacy)
+	if _, n := cam.lastMove(); n != 0 {
+		t.Fatal("gimbal moved during hardware privacy")
+	}
+	cam.mu.Lock()
+	sets := append([]uint8(nil), cam.modeSets...)
+	cam.mu.Unlock()
+	// Privacy once for the request and once more when the app started the camera.
+	if len(sets) != 2 || sets[0] != ModePrivacy || sets[1] != ModePrivacy {
+		t.Fatalf("mode writes = %v, want [2 2]", sets)
+	}
+}
+
+func TestPrivacyRestoredAfterPowerCycle(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: 3} // device forgot privacy
+	s, _ := start(t, cam, quickConfig(), config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+	if m, _ := cam.Mode(); m != ModePrivacy {
+		t.Fatalf("mode = %d, want privacy re-asserted", m)
+	}
+}
+
+func TestPrivacyReadingWithoutUserChoiceIsNotHeld(t *testing.T) {
+	// The firmware reports privacy by itself while parked and keeps doing so
+	// after the lens is raised. Neither case is the user's choice.
+	for _, tilt := range []int32{0, -90 * ArcsecPerDegree} {
+		cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModePrivacy, pos: Position{Tilt: tilt}}
+		s, _ := start(t, cam, quickConfig(), config.State{})
+		s.Resync()
+		waitState(t, s, automation.Active)
+	}
+}
+
+func TestHeldPrivacyIsReappliedWhenAnAppStartsTheCamera(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: ModePrivacy}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s, _ := start(t, cam, cfg, config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+
+	cam.mu.Lock()
+	cam.mode = ModeIdle // what the firmware does when a stream starts
+	cam.inUse = true
+	cam.mu.Unlock()
+	s.CameraChanged()
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModePrivacy {
+		t.Fatalf("mode writes = %v, want privacy re-applied", got)
+	}
+	waitState(t, s, automation.HardwarePrivacy)
+	if _, n := cam.lastMove(); n != 0 {
+		t.Fatal("gimbal moved")
+	}
+}
+
+func TestPrivacyOffWritesIdleThenTracking(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: ModePrivacy}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	s, store := start(t, cam, cfg, config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+	if err := s.SetPrivacy(false); err != nil {
+		t.Fatal(err)
+	}
+	got := waitModeSets(cam, 2)
+	if len(got) != 2 || got[0] != ModeIdle || got[1] != ModeTracking {
+		t.Fatalf("mode writes = %v, want [0 1]", got)
+	}
+	cam.mu.Lock()
+	gap := cam.modeTimes[1].Sub(cam.modeTimes[0])
+	cam.mu.Unlock()
+	if gap < fast.ModeQuiet {
+		t.Fatalf("tracking written %v after idle; want at least %v", gap, fast.ModeQuiet)
+	}
+	if store.get().PrivacyHeld {
+		t.Fatal("privacy still persisted as held")
+	}
+}
+
+func TestControlChannelBusyStillParks(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, modeErr: errors.New("busy")}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+}
+
+func TestModeWriteWaitsAfterZoneMove(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: 3}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	s.Post(automation.Event{Kind: automation.EvManualWake})
+	waitState(t, s, automation.ManualOverride)
+	s.Post(automation.Event{Kind: automation.EvPrivacyOn})
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		cam.mu.Lock()
+		n := len(cam.modeTimes)
+		cam.mu.Unlock()
+		if n > 0 {
+			break
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	cam.mu.Lock()
+	defer cam.mu.Unlock()
+	if len(cam.modeTimes) != 1 {
+		t.Fatalf("mode writes = %d, want 1", len(cam.modeTimes))
+	}
+	gap := cam.modeTimes[0].Sub(cam.moveTimes[len(cam.moveTimes)-1])
+	if gap < fast.ModeQuiet {
+		t.Fatalf("mode written %v after a zone move; must wait %v", gap, fast.ModeQuiet)
+	}
+}
+
+func TestUpdateConfigTakesEffect(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true}
+	cfg := quickConfig()
+	cfg.Automation = false
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Idle)
+	cfg.Automation = true
+	s.UpdateConfig(cfg)
+	waitState(t, s, automation.Parked)
+}
+
+func TestSetPrivacyFailsWhenControlChannelIsBusy(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, modeErr: errors.New("busy")}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.SetPrivacy(true); err == nil {
+		t.Fatal("no error although the camera cannot be told")
+	}
+	time.Sleep(30 * time.Millisecond)
+	waitState(t, s, automation.Active) // must not claim privacy
+	if err := s.SetTracking(false); err == nil {
+		t.Fatal("tracking change accepted although the channel is busy")
+	}
+}
+
+func modeSets(cam *fakeCamera) []uint8 {
+	cam.mu.Lock()
+	defer cam.mu.Unlock()
+	return append([]uint8(nil), cam.modeSets...)
+}
+
+func waitModeSets(cam *fakeCamera, n int) []uint8 {
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && len(modeSets(cam)) < n {
+		time.Sleep(2 * time.Millisecond)
+	}
+	return modeSets(cam)
+}
+
+func TestSetTrackingAppliesNowWhenLensIsUp(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.SetTracking(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("mode writes = %v, want [0]", got)
+	}
+	if s.Config().TrackingOnWake {
+		t.Fatal("preference not stored")
+	}
+}
+
+func TestSetTrackingWhileParkedWaitsForWake(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, mode: 2, pos: Position{Tilt: -90 * ArcsecPerDegree}}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	if err := s.SetTracking(false); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(fast.ModeQuiet + 40*time.Millisecond)
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("mode written while parked: %v", got)
+	}
+	cam.setInUse(true)
+	s.CameraChanged()
+	waitState(t, s, automation.Active)
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("mode writes after wake = %v, want [0]", got)
+	}
+}

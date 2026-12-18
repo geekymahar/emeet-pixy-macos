@@ -1,0 +1,170 @@
+// Package ipc is the local control channel between pixyctl and pixyd: one
+// JSON request and one JSON response per connection on a Unix socket.
+//
+// The socket lives in the user's data directory (mode 0700) and is itself
+// mode 0600, so only the same user can connect. The command set is fixed;
+// there is no way to send raw device bytes through it.
+package ipc
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"os"
+	"time"
+)
+
+// SocketName is the socket's file name inside the data directory.
+const SocketName = "pixyd.sock"
+
+// Commands understood by the service.
+const (
+	CmdStatus     = "status"
+	CmdPark       = "park"
+	CmdWake       = "wake"
+	CmdPrivacy    = "privacy"    // needs On
+	CmdTracking   = "tracking"   // needs On
+	CmdAutomation = "automation" // needs On
+)
+
+// Request is one command.
+type Request struct {
+	Cmd string `json:"cmd"`
+	On  *bool  `json:"on,omitempty"`
+}
+
+// Status describes the service and the camera. It holds no serial number
+// or other unique device identifier.
+type Status struct {
+	Version            string `json:"version"`
+	State              string `json:"state"`
+	DeviceConnected    bool   `json:"device_connected"`
+	Model              string `json:"model,omitempty"`
+	USBID              string `json:"usb_id,omitempty"`
+	Camera             string `json:"camera"` // in-use, idle, unknown
+	Parked             bool   `json:"parked"`
+	HardwarePrivacy    bool   `json:"hardware_privacy"`
+	MicPresent         bool   `json:"microphone_present"`
+	MicInUse           bool   `json:"microphone_in_use"`
+	ControlChannel     string `json:"control_channel"` // ok, busy, unavailable
+	Automation         bool   `json:"automation"`
+	SmartParking       bool   `json:"smart_parking"`
+	Tracking           bool   `json:"tracking_preferred"`
+	ParkTimeoutSeconds int    `json:"park_timeout_seconds"`
+}
+
+// Response answers one request.
+type Response struct {
+	OK     bool    `json:"ok"`
+	Error  string  `json:"error,omitempty"`
+	Status *Status `json:"status,omitempty"`
+}
+
+// Handler executes a request.
+type Handler func(Request) Response
+
+const (
+	maxRequestBytes = 4096
+	ioTimeout       = 15 * time.Second // privacy and tracking wait for the camera
+)
+
+// ErrAlreadyRunning means another service owns the socket.
+var ErrAlreadyRunning = errors.New("pixyd is already running")
+
+// Listen claims the socket. A socket left by a crashed service is replaced;
+// a live one is left alone and ErrAlreadyRunning is returned.
+func Listen(path string) (net.Listener, error) {
+	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
+		c.Close()
+		return nil, ErrAlreadyRunning
+	}
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil {
+		l.Close()
+		return nil, err
+	}
+	return l, nil
+}
+
+// Serve answers requests until ctx ends, then removes the socket.
+func Serve(ctx context.Context, l net.Listener, h Handler, log *slog.Logger) {
+	go func() {
+		<-ctx.Done()
+		l.Close()
+	}()
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			if ctx.Err() == nil {
+				log.Warn("control socket stopped", "error", err.Error())
+			}
+			return
+		}
+		go serveOne(conn, h)
+	}
+}
+
+func serveOne(conn net.Conn, h Handler) {
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(ioTimeout))
+	resp := Response{Error: "bad request"}
+	if req, err := readRequest(conn); err == nil {
+		resp = h(req)
+	}
+	data, err := json.Marshal(resp)
+	if err != nil {
+		return
+	}
+	_, _ = conn.Write(append(data, '\n'))
+}
+
+func readRequest(conn net.Conn) (Request, error) {
+	var req Request
+	r := bufio.NewReaderSize(conn, maxRequestBytes)
+	line, err := r.ReadSlice('\n')
+	if err != nil {
+		return req, err // includes requests longer than the buffer
+	}
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		return req, err
+	}
+	return req, nil
+}
+
+// ErrNotRunning means no service answered on the socket.
+var ErrNotRunning = errors.New("pixyd is not running")
+
+// Call sends one request and returns the answer.
+func Call(path string, req Request) (Response, error) {
+	var resp Response
+	conn, err := net.DialTimeout("unix", path, 2*time.Second)
+	if err != nil {
+		return resp, ErrNotRunning
+	}
+	defer conn.Close()
+	_ = conn.SetDeadline(time.Now().Add(ioTimeout + 5*time.Second))
+	data, err := json.Marshal(req)
+	if err != nil {
+		return resp, err
+	}
+	if _, err := conn.Write(append(data, '\n')); err != nil {
+		return resp, err
+	}
+	if err := json.NewDecoder(bufio.NewReader(conn)).Decode(&resp); err != nil {
+		return resp, fmt.Errorf("no valid answer from pixyd: %w", err)
+	}
+	return resp, nil
+}
