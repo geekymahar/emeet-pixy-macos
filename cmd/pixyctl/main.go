@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
@@ -32,10 +33,15 @@ Usage:
   pixyctl move left|right|up|down|center
                              move the lens 5 degrees (for manual framing)
   pixyctl save-position      use the current lens position after every wake
-  pixyctl look brighter|studio|soft on|off
+  pixyctl look brighter|studio|soft|vivid|lowlight on|off
                              picture looks, done by the camera itself
   pixyctl picture            show the camera's picture controls
-  pixyctl automation on|off  automatic parking and waking
+  pixyctl picture set NAME VALUE|auto
+                             set brightness, contrast, saturation, sharpness
+                             or backlight by hand; "auto" hands it back
+  pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
+  pixyctl automation on|off  the master switch. Off: the service keeps running
+                             but sends nothing to the camera
   pixyctl dashboard [--print]  open the local web page, signed in
   pixyctl service install|uninstall|start|stop|restart|status
                              run pixyd at login (per-user, no admin rights)
@@ -125,12 +131,28 @@ func run(args []string, out, errOut io.Writer) int {
 		return simple(sock, ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake.", out, errOut)
 	case "look":
 		if len(args) != 3 || (args[2] != "on" && args[2] != "off") {
-			fmt.Fprintln(errOut, "usage: pixyctl look brighter|studio|soft on|off")
+			fmt.Fprintln(errOut, "usage: pixyctl look brighter|studio|soft|vivid|lowlight on|off")
 			return 2
 		}
 		on := args[2] == "on"
 		return simple(sock, ipc.Request{Cmd: ipc.CmdLook, Arg: args[1], On: &on}, fmt.Sprintf("look %s: %s", args[1], args[2]), out, errOut)
 	case "picture":
+		if len(args) > 1 {
+			if len(args) != 4 || args[1] != "set" {
+				fmt.Fprintln(errOut, "usage: pixyctl picture set brightness|contrast|saturation|sharpness|backlight VALUE|auto")
+				return 2
+			}
+			req := ipc.Request{Cmd: ipc.CmdPictureSet, Arg: args[2]}
+			if args[3] != "auto" {
+				v, err := strconv.Atoi(args[3])
+				if err != nil {
+					fmt.Fprintln(errOut, "the value must be a whole number or auto")
+					return 2
+				}
+				req.Value = &v
+			}
+			return simple(sock, req, fmt.Sprintf("%s: %s", args[2], args[3]), out, errOut)
+		}
 		resp, err := ipc.Call(sock, ipc.Request{Cmd: ipc.CmdPicture})
 		if err != nil {
 			fmt.Fprintln(errOut, explain(err))
@@ -141,10 +163,14 @@ func run(args []string, out, errOut io.Writer) int {
 			return 0
 		}
 		for _, p := range resp.Picture {
-			fmt.Fprintf(out, "%-11s now %4d   wanted %4d   range %d to %d   default %d\n", p.Name, p.Current, p.Target, p.Min, p.Max, p.Default)
+			by := "auto"
+			if p.Manual {
+				by = "by hand"
+			}
+			fmt.Fprintf(out, "%-11s now %4d   wanted %4d (%s)   range %d to %d   default %d\n", p.Name, p.Current, p.Target, by, p.Min, p.Max, p.Default)
 		}
 		return 0
-	case "privacy", "tracking", "automation":
+	case "privacy", "tracking", "automation", "stay-up":
 		on, ok := onOff()
 		if !ok {
 			return 2
@@ -258,7 +284,17 @@ func printStatus(out io.Writer, st *ipc.Status) {
 		}
 	}
 	row("Microphone", mic)
-	row("Automation", onOffText(st.Automation))
+	if st.Automation {
+		row("PIXY control", "on")
+	} else {
+		row("PIXY control", "off (the service sends nothing to the camera)")
+	}
+	switch {
+	case st.StayUp:
+		row("Lens kept up", "yes, until you run: pixyctl stay-up off")
+	case st.LensHeld:
+		row("Lens kept up", "yes, while the microphone is in use")
+	}
 	timeout := fmt.Sprintf("%d s", st.ParkTimeoutSeconds)
 	if st.ParkTimeoutSeconds == config.NeverPark {
 		timeout = "never"

@@ -1,11 +1,14 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -49,6 +52,12 @@ func (b *fakeBackend) Do(r ipc.Request) ipc.Response {
 	b.done = append(b.done, r)
 	if b.fail != "" {
 		return ipc.Response{Error: b.fail}
+	}
+	if r.Cmd == ipc.CmdPicture || r.Cmd == ipc.CmdPictureSet {
+		return ipc.Response{OK: true, Picture: []ipc.PictureControl{
+			{Name: "brightness", Current: 128, Min: 0, Max: 255, Default: 128, Target: 140, Manual: true},
+			{Name: "backlight", Current: 1, Min: 1, Max: 2, Default: 1, Target: 1},
+		}}
 	}
 	return ipc.Response{OK: true}
 }
@@ -122,12 +131,12 @@ func (c *client) get(target string) *httptest.ResponseRecorder {
 	return c.do(http.MethodGet, target, nil, opts{})
 }
 
-func (c *client) csrf() string { return c.s.csrf(c.cookie.Value) }
+func (c *client) csrf() string { return c.s.csrf(hashToken(c.cookie.Value)) }
 
 func setup(t *testing.T) (*client, *fakeBackend) {
 	t.Helper()
 	b := newBackend()
-	s, err := New(b, testPort)
+	s, err := New(b, testPort, "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,8 +435,8 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	b.status = ipc.Status{State: "disconnected", Camera: "unknown", ControlChannel: "unavailable"}
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if !strings.Contains(body, "Connect the camera") || strings.Count(body, "disabled") != 14 {
-		t.Errorf("no camera: want all 14 controls disabled, got %d", strings.Count(body, "disabled"))
+	if !strings.Contains(body, "Connect the camera") || strings.Count(body, "disabled") != 12 {
+		t.Errorf("no camera: want all 12 controls disabled, got %d", strings.Count(body, "disabled"))
 	}
 
 	b.mu.Lock()
@@ -543,5 +552,117 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 	c, _ := setup(t)
 	if c.s.Addr() != "127.0.0.1:8377" {
 		t.Fatalf("Addr = %q", c.s.Addr())
+	}
+}
+
+func TestSignInSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sessions.json")
+	b := newBackend()
+	first, err := New(b, testPort, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &client{t: t, s: first}
+	link, _ := first.LoginURL()
+	u, _ := url.Parse(link)
+	w := c.get(u.RequestURI())
+	c.cookie = w.Result().Cookies()[0]
+	if c.cookie.MaxAge < 300*24*3600 {
+		t.Fatalf("cookie lasts %d s; want about a year", c.cookie.MaxAge)
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil || strings.Contains(string(raw), c.cookie.Value) {
+		t.Fatalf("session file missing or holds the cookie value: %v", err)
+	}
+	if info, _ := os.Stat(file); info.Mode().Perm() != 0o600 {
+		t.Fatalf("session file mode %v", info.Mode().Perm())
+	}
+
+	second, err := New(b, testPort, file) // the service restarted
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.s = second
+	if w := c.get("/"); w.Code != http.StatusOK {
+		t.Fatalf("after restart: %d, want the dashboard without a new sign-in", w.Code)
+	}
+	if w := c.do(http.MethodPost, "/logout", url.Values{"csrf": {c.csrf()}}, opts{}); w.Code != http.StatusSeeOther {
+		t.Fatalf("logout: %d", w.Code)
+	}
+	third, _ := New(b, testPort, file)
+	c.s = third
+	if w := c.get("/"); w.Code != http.StatusUnauthorized {
+		t.Fatalf("signed out, restarted: %d", w.Code)
+	}
+}
+
+func TestPicturePageAndSliders(t *testing.T) {
+	c, b := signedIn(t)
+	w := c.get("/picture")
+	body := w.Body.String()
+	for _, want := range []string{`type="range"`, `min="0"`, `max="255"`, `value="140"`, "by hand", "Studio light", "Low light", "Vivid", "Show preview", "/static/picture.js"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("picture page lacks %q", want)
+		}
+	}
+	if !strings.Contains(w.Header().Get("Permissions-Policy"), "camera=(self)") || !strings.Contains(w.Header().Get("Permissions-Policy"), "microphone=()") {
+		t.Errorf("Permissions-Policy = %q", w.Header().Get("Permissions-Policy"))
+	}
+
+	w = c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}}, opts{})
+	got := b.done[len(b.done)-1]
+	if w.Code != http.StatusSeeOther || got.Cmd != ipc.CmdPictureSet || got.Arg != "contrast" || got.Value == nil || *got.Value != 150 {
+		t.Fatalf("set: %d, sent %+v", w.Code, got)
+	}
+	w = c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}, "auto": {"contrast"}}, opts{})
+	got = b.done[len(b.done)-1]
+	if w.Code != http.StatusSeeOther || got.Arg != "contrast" || got.Value != nil {
+		t.Fatalf("auto: %d, sent %+v", w.Code, got)
+	}
+	for _, bad := range []string{"", "lots", "1.5", "99999999999999999999"} {
+		n := len(b.done)
+		if w := c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {bad}}, opts{}); w.Code != http.StatusBadRequest || len(b.done) != n {
+			t.Errorf("value %q: %d", bad, w.Code)
+		}
+	}
+	if w := c.do(http.MethodPost, "/picture", url.Values{"set": {"contrast"}, "value": {"1"}}, opts{}); w.Code != http.StatusForbidden {
+		t.Errorf("no form token: %d", w.Code)
+	}
+}
+
+func TestPicturePageScriptGetsJSONAndNoRedirect(t *testing.T) {
+	c, b := signedIn(t)
+	r := httptest.NewRequest(http.MethodPost, "/action", strings.NewReader(url.Values{"csrf": {c.csrf()}, "do": {"move-left"}}.Encode()))
+	r.Host = host
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	r.Header.Set("Origin", "http://"+host)
+	r.Header.Set("Accept", "application/json")
+	r.AddCookie(c.cookie)
+	w := httptest.NewRecorder()
+	c.s.ServeHTTP(w, r)
+	var out struct {
+		OK       bool   `json:"ok"`
+		Message  string `json:"message"`
+		Controls []struct{ Name string }
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || !out.OK || out.Message != "Lens moved left." || len(out.Controls) != 2 {
+		t.Fatalf("code %d, body %s, err %v", w.Code, w.Body.String(), err)
+	}
+	if b.done[0].Cmd != ipc.CmdMove {
+		t.Fatalf("sent %+v", b.done[0])
+	}
+}
+
+func TestSwitchedOffDisablesTheControlsButNotTheSwitch(t *testing.T) {
+	c, b := signedIn(t)
+	b.mu.Lock()
+	b.status.Automation = false
+	b.mu.Unlock()
+	body := c.get("/").Body.String()
+	if !strings.Contains(body, "sends nothing to the camera") || strings.Count(body, "disabled") != 12 {
+		t.Errorf("off: disabled count %d", strings.Count(body, "disabled"))
+	}
+	if !strings.Contains(body, `value="automation-on" class="btn" aria-pressed="false">On`) {
+		t.Error("the On button is missing or disabled")
 	}
 }

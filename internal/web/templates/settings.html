@@ -8,8 +8,8 @@
   </div>
 
   <div class="field">
-    <label for="automation">Automation</label>
-    <p>Master switch for automatic parking and waking.</p>
+    <label for="automation">PIXY control</label>
+    <p>The master switch. Off: the service keeps running but sends nothing to the camera.</p>
     <div class="control"><input type="checkbox" id="automation" name="automation"{{if .C.Automation}} checked{{end}}></div>
   </div>
   <div class="field">
@@ -33,9 +33,14 @@
     <div class="control"><input type="checkbox" id="auto_wake" name="auto_wake"{{if .C.AutoWake}} checked{{end}}></div>
   </div>
   <div class="field">
-    <label for="restore_position">Return to the position before parking</label>
-    <p>Otherwise the lens goes to the position you saved on the Status page.</p>
-    <div class="control"><input type="checkbox" id="restore_position" name="restore_position"{{if .C.RestorePosition}} checked{{end}}></div>
+    <label for="raise_on_microphone">Raise the lens when an app uses the microphone</label>
+    <p>For meetings: the lens is already up when you turn your camera on, so nobody sees it rise. It also rises for dictation and voice modes, and parks when the microphone is free.</p>
+    <div class="control"><input type="checkbox" id="raise_on_microphone" name="raise_on_microphone"{{if .C.RaiseOnMic}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="keep_microphone_on">Keep the microphone on</label>
+    <p>The camera mutes its microphone when it enters its privacy mode by itself. With this on, the service ends that mode within about 15 seconds. A Hardware Privacy Mode you turn on from the dashboard is left alone.</p>
+    <div class="control"><input type="checkbox" id="keep_microphone_on" name="keep_microphone_on"{{if .C.KeepMicOn}} checked{{end}}></div>
   </div>
   <div class="field">
     <label for="tracking_on_wake">Tracking</label>
@@ -48,8 +53,8 @@
     <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
   </div>
   <div class="field">
-    <label>Lens position</label>
-    <p>Set where the lens points with the arrow pad on the <a href="/">Status page</a>, then press Save position there.</p>
+    <label>Startup position</label>
+    <p>Where the lens points every time it rises: pan {{.C.OperatingPan}}, tilt {{.C.OperatingTilt}} degrees. Change it with the arrow pad on the <a href="/">Status page</a> or the <a href="/picture">Picture page</a>, then press Save position.</p>
     <div class="control"></div>
   </div>
 

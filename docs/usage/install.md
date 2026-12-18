@@ -91,7 +91,9 @@ pixyctl framing auto        # the camera looks for your face and keeps it centre
 pixyctl framing manual      # the lens stays where you put it
 pixyctl move left           # also right, up, down, center: 5 degrees per step
 pixyctl save-position       # the lens returns here after every wake
-pixyctl look brighter on    # also studio, soft; "off" to remove
+pixyctl look brighter on    # also studio, soft, vivid, lowlight; "off" to remove
+pixyctl picture set contrast 150   # by hand; "auto" instead of the number hands it back
+pixyctl stay-up on          # keep the lens up until "stay-up off"
 pixyctl picture             # what the camera's picture controls are set to
 ```
 
@@ -113,6 +115,25 @@ Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting a
 - The parked angle is `park_tilt_degrees` in the settings file, -76 to -65. A value from an older version (-90 to -85) is changed to -75 when the service starts.
 - In hardware Privacy Mode the camera mutes its own microphone. That is how the camera is built; use Smart Parking when you want the lens away and the microphone on.
 
+## Meetings: keep the lens from rising on camera
+
+The lens takes about 1.5 seconds to rise. Two ways to have it up before anyone can see it:
+
+- **Raise the lens when an app uses the microphone** (Settings). When a call starts using the PIXY microphone the lens rises while your camera is still off. It parks when microphone and camera are both free. It also rises for dictation and voice modes.
+- **Stay up** (Status page, or `pixyctl stay-up on`). The lens stays up until you switch it off.
+
+## Switching PIXY control off
+
+The On/Off switch at the top of the Status page (`pixyctl automation off`) keeps the service running but stops it sending anything to the camera. A parked lens is raised once, then the camera behaves as it does without this software, including its own privacy mode.
+
+## Picture page
+
+`http://pixy.localhost:8377/picture` has a live preview, the looks (Studio light, Brighter, Low light, Vivid, Soften) and a slider each for brightness, contrast, saturation and sharpness, plus backlight compensation on or off. A control you move is set by hand until you press Auto.
+
+The preview is shown by your browser, which asks for camera permission the first time. The picture does not pass through the service and is not stored.
+
 ## Dashboard address
+
+Run `pixyctl dashboard` once per browser. After that the browser stays signed in for a year, also when the service or the Mac restarts. If the service is stopped the page cannot load; start it with `pixyctl service start` (it starts by itself at login).
 
 `pixyctl dashboard` opens `http://pixy.localhost:8377`. Names ending in `.localhost` point at this Mac by themselves, so nothing on the system is changed. `http://127.0.0.1:8377` works too; a sign-in belongs to the address it was made on.

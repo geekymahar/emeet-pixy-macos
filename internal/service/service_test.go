@@ -24,6 +24,7 @@ type fakeCamera struct {
 	modeErr   error
 	moveErrs  int // fail this many moves, then succeed
 	inUse     bool
+	mic       bool
 	known     bool
 	moves     []Position
 	modeSets  []uint8
@@ -93,6 +94,8 @@ func (f *fakeCamera) CameraInUse() (bool, bool) {
 	return f.inUse, f.known
 }
 func (f *fakeCamera) setInUse(v bool) { f.mu.Lock(); f.inUse = v; f.mu.Unlock() }
+func (f *fakeCamera) MicInUse() bool  { f.mu.Lock(); defer f.mu.Unlock(); return f.mic }
+func (f *fakeCamera) setMic(v bool)   { f.mu.Lock(); f.mic = v; f.mu.Unlock() }
 func (f *fakeCamera) lastMove() (Position, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -148,10 +151,13 @@ func quickConfig() config.Config {
 	return c
 }
 
-func TestParkAndWakeRestoresPosition(t *testing.T) {
+func TestParkThenWakeGoesToTheStartupPosition(t *testing.T) {
 	framing := Position{Pan: 10 * ArcsecPerDegree, Tilt: 5 * ArcsecPerDegree}
+	startup := Position{Pan: 7 * ArcsecPerDegree, Tilt: -3 * ArcsecPerDegree}
 	cam := &fakeCamera{present: true, known: true, pos: framing}
-	s, store := start(t, cam, quickConfig(), config.State{})
+	cfg := quickConfig()
+	cfg.OperatingPan, cfg.OperatingTilt = 7, -3
+	s, store := start(t, cam, cfg, config.State{})
 
 	s.Resync()
 	waitState(t, s, automation.ParkPending)
@@ -166,18 +172,25 @@ func TestParkAndWakeRestoresPosition(t *testing.T) {
 	cam.setInUse(true)
 	s.CameraChanged()
 	waitState(t, s, automation.Active)
-	if p, n := cam.lastMove(); n != 2 || p != framing {
-		t.Fatalf("wake move = %+v (%d moves), want %+v", p, n, framing)
+	if p, n := cam.lastMove(); n != 2 || p != startup {
+		t.Fatalf("wake move = %+v (%d moves), want the startup position %+v", p, n, startup)
 	}
 	if len(cam.modeSets) != 0 {
 		t.Fatalf("park and wake wrote modes %v; they must not", cam.modeSets)
 	}
 }
 
-func TestStartWhileParkedKeepsEarlierSavedPosition(t *testing.T) {
-	saved := config.State{HasSavedPosition: true, SavedPan: -7200, SavedTilt: 3600}
+func TestWakeIgnoresThePositionRecordedBeforeParking(t *testing.T) {
+	// What the camera reported before parking is not where a tracked lens
+	// was, so it is never used as a wake target; restore_position in an old
+	// settings file changes nothing.
+	saved := config.State{HasSavedPosition: true, SavedPan: 0, SavedTilt: 0}
 	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -90 * ArcsecPerDegree}}
-	s, _ := start(t, cam, quickConfig(), saved)
+	cfg := quickConfig()
+	cfg.RestorePosition = true
+	cfg.TrackingOnWake = false
+	cfg.OperatingPan, cfg.OperatingTilt = -2, 1
+	s, _ := start(t, cam, cfg, saved)
 	s.Resync()
 	waitState(t, s, automation.Parked)
 	if _, n := cam.lastMove(); n != 0 {
@@ -187,7 +200,7 @@ func TestStartWhileParkedKeepsEarlierSavedPosition(t *testing.T) {
 	s.CameraChanged()
 	waitState(t, s, automation.Active)
 	if p, _ := cam.lastMove(); p != (Position{Pan: -7200, Tilt: 3600}) {
-		t.Fatalf("woke to %+v", p)
+		t.Fatalf("woke to %+v, want the startup position", p)
 	}
 }
 
@@ -746,5 +759,175 @@ func TestChoosingAFramingModeEndsAPause(t *testing.T) {
 	}
 	if got := waitModeSets(cam, 2); len(got) != 2 || got[1] != ModeTracking || s.PreviewPaused() {
 		t.Fatalf("mode writes %v, paused %v; want tracking written and the pause ended", got, s.PreviewPaused())
+	}
+}
+
+func TestMicrophoneUseRaisesTheLensWhenChosen(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	cfg := quickConfig()
+	cfg.RaiseOnMic = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+
+	cam.setMic(true)
+	s.MicChanged()
+	waitState(t, s, automation.Idle) // lens up, no camera session
+	if p, n := cam.lastMove(); n != 1 || p.Tilt != 0 || !s.Status().Hold {
+		t.Fatalf("mic in use: move %+v (%d), hold %v", p, n, s.Status().Hold)
+	}
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("raising for the microphone wrote modes %v", got)
+	}
+
+	cam.setMic(false)
+	s.MicChanged()
+	waitState(t, s, automation.Parked)
+}
+
+func TestMicrophoneUseLeavesTheLensParkedByDefault(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	s, _ := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	cam.setMic(true)
+	s.MicChanged()
+	time.Sleep(60 * time.Millisecond)
+	if _, n := cam.lastMove(); n != 0 || s.Status().State != automation.Parked {
+		t.Fatalf("lens moved for the microphone although the setting is off (%d moves)", n)
+	}
+}
+
+func TestStayUpKeepsTheLensUpAndIsRemembered(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	s, store := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+
+	s.SetStayUp(true)
+	waitState(t, s, automation.Idle)
+	if !store.get().StayUp || !s.Status().StayUp {
+		t.Fatal("stay up not remembered")
+	}
+	// A camera session ends: the lens must not park.
+	cam.setInUse(true)
+	s.CameraChanged()
+	waitState(t, s, automation.Active)
+	cam.setInUse(false)
+	s.CameraChanged()
+	waitState(t, s, automation.Idle)
+	time.Sleep(automation.MinParkDelay + 200*time.Millisecond)
+	if s.Status().State != automation.Idle {
+		t.Fatalf("parked although stay up is on: %v", s.Status().State)
+	}
+
+	s.SetStayUp(false)
+	waitState(t, s, automation.Parked)
+}
+
+func TestStayUpDoesNotLeavePrivacyMode(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: ModePrivacy}
+	s, _ := start(t, cam, quickConfig(), config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+	s.SetStayUp(true)
+	time.Sleep(60 * time.Millisecond)
+	if _, n := cam.lastMove(); n != 0 || len(modeSets(cam)) != 0 {
+		t.Fatal("stay up moved the lens or wrote a mode in Privacy Mode")
+	}
+}
+
+func TestSwitchedOffSendsNothing(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeIdle}
+	cfg := quickConfig() // tracking preferred, so a stream would get a tracking write
+	cfg.Picture.Brighter = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	waitModeSets(cam, 1)
+
+	cfg.Automation = false
+	s.UpdateConfig(cfg)
+	time.Sleep(fast.ModeQuiet + 40*time.Millisecond)
+	cam.mu.Lock()
+	cam.mode = ModePrivacy // the camera's own doing
+	moves, modes, pics := len(cam.moves), len(cam.modeSets), cam.picSets
+	cam.mu.Unlock()
+
+	cam.setInUse(false)
+	s.CameraChanged()
+	cam.setInUse(true)
+	s.CameraChanged()
+	s.GuardMic()
+	cam.setMic(true)
+	s.MicChanged()
+	time.Sleep(automation.MinParkDelay + fast.ModeQuiet + 100*time.Millisecond)
+	cam.mu.Lock()
+	defer cam.mu.Unlock()
+	if len(cam.moves) != moves || len(cam.modeSets) != modes || cam.picSets != pics {
+		t.Fatalf("switched off, but sent: moves %d→%d, modes %d→%d, picture %d→%d",
+			moves, len(cam.moves), modes, len(cam.modeSets), pics, cam.picSets)
+	}
+}
+
+func TestSwitchingOffRaisesAParkedLensOnce(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	cfg := quickConfig()
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	cfg.Automation = false
+	s.UpdateConfig(cfg)
+	waitState(t, s, automation.ManualOverride)
+	if p, n := cam.lastMove(); n != 1 || p.Tilt != 0 {
+		t.Fatalf("move %+v (%d)", p, n)
+	}
+}
+
+func TestGuardReleasesPrivacyTheCameraEnteredByItself(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: 0}, mode: ModeIdle}
+	cfg := quickConfig()
+	cfg.SmartParking = false
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Idle)
+	time.Sleep(fast.ModeQuiet + 20*time.Millisecond)
+
+	s.GuardMic()
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("guard wrote %v with nothing to release", got)
+	}
+	cam.mu.Lock()
+	cam.mode = ModePrivacy
+	cam.mu.Unlock()
+	s.GuardMic()
+	if got := modeSets(cam); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("guard wrote %v, want one idle write", got)
+	}
+
+	// Not during a stream, and not when the setting is off.
+	cam.mu.Lock()
+	cam.mode = ModePrivacy
+	cam.inUse = true
+	cam.mu.Unlock()
+	s.GuardMic()
+	cam.setInUse(false)
+	cfg.KeepMicOn = false
+	s.UpdateConfig(cfg)
+	s.GuardMic()
+	if got := modeSets(cam); len(got) != 1 {
+		t.Fatalf("guard wrote during a stream or with the setting off: %v", got)
+	}
+}
+
+func TestGuardLeavesPrivacyTheUserChose(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: 0}, mode: ModePrivacy}
+	s, _ := start(t, cam, quickConfig(), config.State{PrivacyHeld: true})
+	s.Resync()
+	waitState(t, s, automation.HardwarePrivacy)
+	time.Sleep(fast.ModeQuiet + 20*time.Millisecond)
+	s.GuardMic()
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("guard ended a Privacy Mode the user chose: %v", got)
 	}
 }

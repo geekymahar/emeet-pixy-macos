@@ -6,7 +6,9 @@
 //     and port. That stops DNS rebinding.
 //   - Pages need a session cookie. A session starts from a one-time link
 //     that only the owner can get, through the owner-only control socket
-//     (pixyctl dashboard). Other users of the Mac cannot sign in.
+//     (pixyctl dashboard). Other users of the Mac cannot sign in. A browser
+//     that signed in stays signed in for a year, across service restarts:
+//     only a hash of its cookie is kept, in an owner-only file.
 //   - Anything that changes the camera or the settings is a POST with a
 //     same-origin Origin header and a CSRF token. GET never changes them.
 //   - The command set is fixed. There is no raw device access.
@@ -61,7 +63,7 @@ type Backend interface {
 
 const (
 	cookieName    = "pixy_session"
-	sessionLife   = 12 * time.Hour
+	sessionLife   = 365 * 24 * time.Hour
 	ticketLife    = time.Minute
 	maxSessions   = 8
 	maxTickets    = 8
@@ -97,12 +99,53 @@ type Server struct {
 	now     func() time.Time
 
 	mu       sync.Mutex
-	sessions map[string]*session
+	sessions map[string]*session // keyed by the hash of the cookie value
 	tickets  map[string]time.Time
+	// sessionFile, if set, keeps the session hashes and their expiry so a
+	// browser stays signed in when the service restarts.
+	sessionFile string
 }
 
-// New prepares a dashboard for the given loopback port.
-func New(backend Backend, port int) (*Server, error) {
+// hashToken is what is stored for a session cookie. The cookie value itself
+// is never kept, so the file cannot be used to sign in.
+func hashToken(v string) string {
+	sum := sha256.Sum256([]byte("pixy-session:" + v))
+	return hex.EncodeToString(sum[:])
+}
+
+// loadSessions reads the remembered sessions. A missing or damaged file
+// only means every browser signs in again.
+func (s *Server) loadSessions() {
+	if s.sessionFile == "" {
+		return
+	}
+	var stored map[string]int64
+	if err := config.Load(s.sessionFile, &stored); err != nil {
+		return
+	}
+	now := s.now()
+	for h, exp := range stored {
+		if t := time.Unix(exp, 0); len(h) == 64 && now.Before(t) && len(s.sessions) < maxSessions {
+			s.sessions[h] = &session{expires: t}
+		}
+	}
+}
+
+// saveSessions writes the remembered sessions. The caller holds s.mu.
+func (s *Server) saveSessions() {
+	if s.sessionFile == "" {
+		return
+	}
+	out := map[string]int64{}
+	for h, v := range s.sessions {
+		out[h] = v.expires.Unix()
+	}
+	_ = config.Save(s.sessionFile, out) // owner-only; on failure the session lasts until restart
+}
+
+// New prepares a dashboard for the given loopback port. sessionFile may be
+// empty: sessions then last until the service stops.
+func New(backend Backend, port int, sessionFile string) (*Server, error) {
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		return nil, err
@@ -120,8 +163,11 @@ func New(backend Backend, port int) (*Server, error) {
 		now:      time.Now,
 		sessions: map[string]*session{},
 		tickets:  map[string]time.Time{},
+
+		sessionFile: sessionFile,
 	}
-	for _, name := range []string{"status", "settings", "locked"} {
+	s.loadSessions()
+	for _, name := range []string{"status", "picture", "settings", "locked"} {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -231,27 +277,31 @@ func (s *Server) newSession() (string, error) {
 	if len(s.sessions) >= maxSessions {
 		delete(s.sessions, oldest)
 	}
-	s.sessions[id] = &session{expires: now.Add(sessionLife)}
+	s.sessions[hashToken(id)] = &session{expires: now.Add(sessionLife)}
+	s.saveSessions()
 	return id, nil
 }
 
-// sessionID returns the valid session of a request, or "".
+// sessionID returns the key of a request's valid session, or "". The key
+// is the hash of the cookie value.
 func (s *Server) sessionID(r *http.Request) string {
 	c, err := r.Cookie(cookieName)
 	if err != nil || c.Value == "" {
 		return ""
 	}
+	id := hashToken(c.Value)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	sess, ok := s.sessions[c.Value]
+	sess, ok := s.sessions[id]
 	if !ok {
 		return ""
 	}
 	if s.now().After(sess.expires) {
-		delete(s.sessions, c.Value)
+		delete(s.sessions, id)
+		s.saveSessions()
 		return ""
 	}
-	return c.Value
+	return id
 }
 
 func (s *Server) csrf(id string) string {
@@ -311,6 +361,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	// The Picture page may ask the browser for the camera to show a live
+	// preview. Nothing else is allowed, and no other site can embed us.
+	h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), display-capture=()")
 	h.Set("Cache-Control", "no-store")
 
 	if !s.hosts[r.Host] {
@@ -371,6 +424,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/status.json" && !post:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"sig": s.signature()})
+	case path == "/picture" && !post:
+		s.picturePage(w, id)
+	case path == "/picture" && post:
+		s.pictureSet(w, r, id)
 	case path == "/settings" && !post:
 		s.settingsPage(w, id, s.backend.Config(), "", http.StatusOK)
 	case path == "/settings" && post:
@@ -380,10 +437,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/logout" && post:
 		s.mu.Lock()
 		delete(s.sessions, id)
+		s.saveSessions()
 		s.mu.Unlock()
 		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
 		http.Redirect(w, r, "/", http.StatusSeeOther)
-	case path == "/" || path == "/settings" || path == "/status.json" || path == "/action" || path == "/logout":
+	case path == "/" || path == "/settings" || path == "/picture" || path == "/status.json" || path == "/action" || path == "/logout":
 		w.Header().Set("Allow", map[bool]string{true: "GET", false: "POST"}[post])
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 	default:
@@ -471,6 +529,15 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	d["S"] = st
 	d["Note"] = stateNotes[st.State]
 	d["Tone"] = stateTones[st.State]
+	switch {
+	case !st.Automation:
+		d["Note"] = "PIXY control is switched off. The service is running but sends nothing to the camera, so the camera behaves as it does without it."
+		d["Tone"] = "warn"
+	case st.StayUp && st.LensHeld && st.State == "idle":
+		d["Note"] = "Stay up is on: the lens stays up until you switch it off."
+	case st.LensHeld && st.State == "idle":
+		d["Note"] = "An app is using the microphone, so the lens is up and ready. It parks when the microphone is free."
+	}
 	d["Model"] = st.Model
 	if st.Model == "" {
 		d["Model"] = "unknown model"
@@ -497,9 +564,11 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 		rule = "parks after " + delayLabel(st.ParkTimeoutSeconds)
 	}
 	d["ParkRule"] = rule
-	d["CanMove"] = st.DeviceConnected && !st.HardwarePrivacy
-	d["CanMode"] = st.DeviceConnected && st.ControlChannel == "ok"
-	d["CanNudge"] = st.DeviceConnected && !st.Parked && !st.HardwarePrivacy
+	on := st.Automation
+	d["CanMove"] = on && st.DeviceConnected && !st.HardwarePrivacy
+	d["CanMode"] = on && st.DeviceConnected && st.ControlChannel == "ok"
+	d["CanNudge"] = on && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy
+	d["CanStay"] = on && st.DeviceConnected
 	// The drawings: pan turns the top view clockwise for positive values,
 	// tilt turns the side view upwards for positive values.
 	d["PanRot"], d["TiltRot"] = st.PanDegrees, -st.TiltDegrees
@@ -520,8 +589,8 @@ var actions = map[string]struct {
 	"wake":           {ipc.Request{Cmd: ipc.CmdWake}, "Raising the lens."},
 	"privacy-on":     {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(true)}, "Turning Hardware Privacy Mode on. This can take a few seconds."},
 	"privacy-off":    {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(false)}, "Turning Hardware Privacy Mode off. This can take a few seconds."},
-	"automation-on":  {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(true)}, "Automation resumed."},
-	"automation-off": {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(false)}, "Automation paused."},
+	"automation-on":  {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(true)}, "PIXY control is on."},
+	"automation-off": {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(false)}, "PIXY control is off. The service sends nothing to the camera until you switch it on."},
 	"framing-auto":   {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(true)}, "Automatic framing on. The camera looks for your face when an app uses it."},
 	"framing-manual": {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(false)}, "Manual framing on. The lens stays where you put it."},
 	"move-left":      {ipc.Request{Cmd: ipc.CmdMove, Arg: "left"}, "Lens moved left."},
@@ -536,6 +605,12 @@ var actions = map[string]struct {
 	"studio-off":     {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(false)}, "Studio light off."},
 	"soft-on":        {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(true)}, "Soften on."},
 	"soft-off":       {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(false)}, "Soften off."},
+	"vivid-on":       {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(true)}, "Vivid on."},
+	"vivid-off":      {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(false)}, "Vivid off."},
+	"lowlight-on":    {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(true)}, "Low light on."},
+	"lowlight-off":   {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(false)}, "Low light off."},
+	"stay-up-on":     {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(true)}, "Stay up is on. The lens stays up until you switch it off."},
+	"stay-up-off":    {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(false)}, "Stay up is off. The lens parks again when nothing needs it."},
 }
 
 func ptr(b bool) *bool { return &b }
@@ -546,12 +621,117 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		http.Error(w, "Unknown action.", http.StatusBadRequest)
 		return
 	}
-	if resp := s.backend.Do(a.req); resp.OK {
+	resp := s.backend.Do(a.req)
+	if wantsJSON(r) { // the Picture page: no reload, so the live preview keeps running
+		s.pictureJSON(w, resp.OK, a.done, resp.Error)
+		return
+	}
+	if resp.OK {
 		s.setFlash(id, a.done, false)
 	} else {
 		s.setFlash(id, "Not done: "+resp.Error, true)
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func wantsJSON(r *http.Request) bool {
+	return strings.HasPrefix(r.Header.Get("Accept"), "application/json")
+}
+
+// pictureView is one slider on the Picture page.
+type pictureView struct {
+	Name, Label, Help string
+	Min, Max, Value   int32
+	Default           int32
+	Manual, Toggle    bool
+}
+
+var pictureLabels = map[string][2]string{
+	"brightness": {"Brightness", "How light the whole picture is."},
+	"contrast":   {"Contrast", "The difference between light and dark areas."},
+	"saturation": {"Saturation", "How strong the colours are."},
+	"sharpness":  {"Sharpness", "How hard the camera sharpens edges. Lower is softer on skin."},
+	"backlight":  {"Backlight compensation", "Lifts your face when a window or lamp is behind you."},
+}
+
+func (s *Server) pictureViews() []pictureView {
+	var out []pictureView
+	for _, c := range s.backend.Do(ipc.Request{Cmd: ipc.CmdPicture}).Picture {
+		l := pictureLabels[c.Name]
+		out = append(out, pictureView{Name: c.Name, Label: l[0], Help: l[1], Min: c.Min, Max: c.Max,
+			Value: c.Target, Default: c.Default, Manual: c.Manual, Toggle: c.Max-c.Min == 1})
+	}
+	return out
+}
+
+type lookView struct {
+	Key, Label string
+	On         bool
+}
+
+func lookViews(st *ipc.Status) []lookView {
+	return []lookView{
+		{"studio", "Studio light", st.StudioLight}, {"brighter", "Brighter", st.Brighter},
+		{"lowlight", "Low light", st.LowLight}, {"vivid", "Vivid", st.Vivid}, {"soft", "Soften", st.Soften},
+	}
+}
+
+func (s *Server) picturePage(w http.ResponseWriter, id string) {
+	st := s.backend.Status()
+	d := s.base(id, "Picture", "picture")
+	d["Script"] = true
+	d["S"] = st
+	d["Controls"] = s.pictureViews()
+	d["Looks"] = lookViews(st)
+	d["Can"] = st.Automation && st.DeviceConnected
+	d["CanNudge"] = st.Automation && st.DeviceConnected && !st.HardwarePrivacy
+	s.render(w, "picture", d)
+}
+
+// pictureJSON answers a request from the Picture page's script with the
+// result and the picture state as it is now.
+func (s *Server) pictureJSON(w http.ResponseWriter, ok bool, done, problem string) {
+	st := s.backend.Status()
+	out := map[string]any{"ok": ok, "message": done, "controls": s.pictureViews(), "looks": lookViews(st),
+		"tracking_paused": st.TrackingPaused}
+	if !ok {
+		out["message"] = "Not done: " + problem
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
+}
+
+// pictureSet handles the Picture page's sliders. One control per request:
+// "set" and "value" set it by hand, "auto" (a control's name, or "all")
+// hands it back to the looks.
+func (s *Server) pictureSet(w http.ResponseWriter, r *http.Request, id string) {
+	f := r.PostForm
+	req := ipc.Request{Cmd: ipc.CmdPictureSet}
+	done := "Picture updated."
+	switch {
+	case f.Get("auto") != "":
+		req.Arg = f.Get("auto")
+		done = "Back to automatic."
+	default:
+		req.Arg = f.Get("set")
+		v, err := strconv.Atoi(strings.TrimSpace(f.Get("value")))
+		if err != nil {
+			http.Error(w, "The value must be a whole number.", http.StatusBadRequest)
+			return
+		}
+		req.Value = &v
+	}
+	resp := s.backend.Do(req)
+	if wantsJSON(r) {
+		s.pictureJSON(w, resp.OK, done, resp.Error)
+		return
+	}
+	if resp.OK {
+		s.setFlash(id, done, false)
+	} else {
+		s.setFlash(id, "Not done: "+resp.Error, true)
+	}
+	http.Redirect(w, r, "/picture", http.StatusSeeOther)
 }
 
 func panWords(deg int) string {
@@ -622,7 +802,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string)
 	c.Automation = f.Has("automation")
 	c.SmartParking = f.Has("smart_parking")
 	c.AutoWake = f.Has("auto_wake")
-	c.RestorePosition = f.Has("restore_position")
+	c.RaiseOnMic = f.Has("raise_on_microphone")
+	c.KeepMicOn = f.Has("keep_microphone_on")
 	c.TrackingOnWake = f.Has("tracking_on_wake")
 	c.WakeFromPrivacy = f.Has("wake_from_privacy")
 	var problem string

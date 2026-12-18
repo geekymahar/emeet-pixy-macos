@@ -43,6 +43,7 @@ func (a *camera) Move(p service.Position) error    { return a.c.Move(p.Pan, p.Ti
 func (a *camera) Mode() (uint8, error)             { return a.c.Mode() }
 func (a *camera) SetMode(m uint8) error            { return a.c.SetMode(m) }
 func (a *camera) CameraInUse() (inUse, known bool) { return a.c.InUse() }
+func (a *camera) MicInUse() bool                   { _, inUse := a.c.Mic(); return inUse }
 func (a *camera) Picture(control int) (picture.Range, error) {
 	r, err := a.c.Picture(control)
 	return picture.Range{Cur: r.Cur, Min: r.Min, Max: r.Max, Def: r.Def}, err
@@ -117,6 +118,16 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return *req.On, nil
 	}
 	fail := func(err error) ipc.Response { return ipc.Response{Error: privacy.Sanitize(err.Error())} }
+
+	// Switched off, the service sends nothing to the camera. Reading and
+	// the switch itself still work.
+	switch req.Cmd {
+	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard, ipc.CmdAutomation:
+	default:
+		if !c.svc.Config().Automation {
+			return ipc.Response{Error: "PIXY control is switched off. Switch it on first."}
+		}
+	}
 
 	switch req.Cmd {
 	case ipc.CmdStatus:
@@ -195,8 +206,12 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			cfg.Picture.StudioLight = on
 		case "soft":
 			cfg.Picture.Soften = on
+		case "vivid":
+			cfg.Picture.Vivid = on
+		case "lowlight":
+			cfg.Picture.LowLight = on
 		default:
-			return ipc.Response{Error: "look needs brighter, studio or soft"}
+			return ipc.Response{Error: "look needs brighter, studio, soft, vivid or lowlight"}
 		}
 		if !c.svc.Status().Connected {
 			return fail(darwin.ErrNotFound)
@@ -204,11 +219,47 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		c.svc.UpdateConfig(cfg)
 		return c.save(cfg)
 	case ipc.CmdPicture:
-		var out []ipc.PictureControl
-		for _, r := range c.svc.PictureStatus() {
-			out = append(out, ipc.PictureControl{Name: r.Name, Current: r.Range.Cur, Min: r.Range.Min, Max: r.Range.Max, Default: r.Range.Def, Target: r.Target})
+		return ipc.Response{OK: true, Picture: c.picture()}
+	case ipc.CmdPictureSet:
+		if !c.svc.Status().Connected {
+			return fail(darwin.ErrNotFound)
 		}
-		return ipc.Response{OK: true, Picture: out}
+		cfg := c.svc.Config()
+		switch {
+		case req.Arg == "all" && req.Value == nil:
+			cfg.Picture.Manual = picture.Manual{}
+		case picture.ID(req.Arg) == 0:
+			return ipc.Response{Error: "picture-set needs brightness, contrast, saturation, sharpness or backlight"}
+		case req.Value == nil:
+			*cfg.Picture.Manual.Of(picture.ID(req.Arg)) = picture.Override{}
+		default:
+			// The value must lie in the range the camera reports. It is
+			// clamped again when written.
+			id, ok := picture.ID(req.Arg), false
+			for _, r := range c.svc.PictureStatus() {
+				if r.Name == req.Arg {
+					ok = int64(*req.Value) >= int64(r.Range.Min) && int64(*req.Value) <= int64(r.Range.Max)
+					if !ok {
+						return ipc.Response{Error: fmt.Sprintf("%s must be %d to %d", req.Arg, r.Range.Min, r.Range.Max)}
+					}
+				}
+			}
+			if !ok {
+				return ipc.Response{Error: "the camera does not have this picture control"}
+			}
+			*cfg.Picture.Manual.Of(id) = picture.Override{On: true, Value: int32(*req.Value)}
+		}
+		c.svc.UpdateConfig(cfg)
+		resp := c.save(cfg)
+		resp.Picture = c.picture()
+		return resp
+	case ipc.CmdStayUp:
+		on, bad := needOn()
+		if bad != nil {
+			return *bad
+		}
+		c.svc.SetStayUp(on)
+		return ipc.Response{OK: true}
 	case ipc.CmdDashboard:
 		if c.dash == nil {
 			return ipc.Response{Error: "the dashboard is turned off or its port is in use"}
@@ -229,6 +280,17 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return c.save(cfg)
 	}
 	return ipc.Response{Error: "unknown command"}
+}
+
+func (c *control) picture() []ipc.PictureControl {
+	manual := c.svc.Config().Picture.Manual
+	var out []ipc.PictureControl
+	for _, r := range c.svc.PictureStatus() {
+		o := manual.Of(picture.ID(r.Name))
+		out = append(out, ipc.PictureControl{Name: r.Name, Current: r.Range.Cur, Min: r.Range.Min, Max: r.Range.Max,
+			Default: r.Range.Def, Target: r.Target, Manual: o != nil && o.On})
+	}
+	return out
 }
 
 func (c *control) save(cfg config.Config) ipc.Response {
@@ -259,6 +321,12 @@ func (c *control) status() *ipc.Status {
 		StudioLight:        cfg.Picture.StudioLight,
 		Soften:             cfg.Picture.Soften,
 		TrackingPaused:     c.svc.PreviewPaused(),
+		Vivid:              cfg.Picture.Vivid,
+		LowLight:           cfg.Picture.LowLight,
+		StayUp:             st.StayUp,
+		LensHeld:           st.Hold && cfg.Automation,
+		RaiseOnMic:         cfg.RaiseOnMic,
+		KeepMicOn:          cfg.KeepMicOn,
 	}
 	if out.Camera == "" {
 		out.Camera = "unknown"
@@ -345,6 +413,8 @@ func main() {
 			svc.Post(automation.Event{Kind: automation.EvDisconnected})
 		case darwin.CameraChanged:
 			go svc.CameraChanged()
+		case darwin.AudioChanged:
+			go svc.MicChanged()
 		case darwin.WillSleep:
 			svc.Post(automation.Event{Kind: automation.EvSleep})
 		case darwin.DidWake:
@@ -356,7 +426,7 @@ func main() {
 	ctl := &control{svc: svc, cam: cam, configPath: configPath}
 	svc.OnChange = ctl.record
 	if cfg.Dashboard {
-		dash, err := web.New(ctl, cfg.DashboardPort)
+		dash, err := web.New(ctl, cfg.DashboardPort, filepath.Join(dir, "dashboard-sessions.json"))
 		if err == nil {
 			err = dash.Serve(ctx, log)
 		}
@@ -368,6 +438,21 @@ func main() {
 		}
 	}
 	go ipc.Serve(ctx, listener, ctl.handle, log)
+
+	// Microphone guard: a read every 15 s, a write only when the camera has
+	// muted its microphone by itself.
+	go func() {
+		t := time.NewTicker(15 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				svc.GuardMic()
+			}
+		}
+	}()
 
 	log.Info("pixyd started", "version", version)
 	go svc.Resync()

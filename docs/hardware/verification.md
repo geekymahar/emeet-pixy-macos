@@ -222,6 +222,28 @@ Two faults found and fixed with tests 80 and 81: a pause stayed on record after 
 
 Not checked: whether the lens is covered at -75 degrees. Upstream measured the covered zone as -85 and below, so assume it is not: at -75 the lens points down at the desk and may see part of it. The dashboard says so.
 
+## Session 10 (2026-12-18): microphone-first raise, Stay up, the off switch, the guard, picture sliders
+
+Hardware tests on the installed service. "Lens position" is what the camera reports over UVC.
+
+| # | Test | Result |
+|---|---|---|
+| 84 | Raise on microphone use (setting on): a tool held the PIXY microphone for 8 s | the lens rose about 1.5 s after the microphone was taken (state idle, "kept up while the microphone is in use", tilt -6); 10 s after it was freed the lens parked at -75 |
+| 85 | A 1 s microphone use | lens did not move |
+| 86 | Microphone first, then camera (the meeting case) | lens up on the microphone; Photo Booth then started the camera and the state went idle to active with no lens move; both off, lens parked |
+| 87 | Stay up on, 18 s, off | lens rose and stayed up with no camera session; parked 10 s after it was switched off |
+| 88 | Wake target | every wake in this session went to the saved startup position (pan 5, tilt -6), including the wake after a tracked stream. Before, the position reported before parking was used, which after a tracked stream is not where the lens was |
+| 89 | Microphone guard: lens tilted to -80 with the probe, more than 16 s after any park | the guard logged a release; mode 3 at 5 s and at 22 s; level live (RMS -28.0 with the test sound) |
+| 90 | Off switch | switching off raised the parked lens once; move, park and stay-up were refused with a message; a Photo Booth stream started and ended with no write and no parking; switching on parked the lens again |
+| 91 | Picture slider and look from the dashboard, one browser | contrast set to 150 by hand: page showed "by hand" and the camera read back 150; Vivid on: saturation read back 167 while contrast stayed 150; Auto and Vivid off: 133 and 136 again |
+| 92 | Sign-in after a service restart, one browser | the dashboard opened signed in after a reinstall restarted the service; the session file is owner-only and holds hashes, not cookie values |
+
+Not checked on hardware or in a browser:
+
+- The live preview. The browser used for these tests does not allow camera access, so only the refusal path ran (the button went back to "Show preview"). The page is a secure context on `pixy.localhost` in that browser; Safari and Firefox are untested.
+- What Vivid and Low light do to the picture, and what the sliders look like in a real picture.
+- Raise on microphone use with a real meeting app.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -234,4 +256,5 @@ Not checked: whether the lens is covered at -75 degrees. Upstream measured the c
 8. Sleep and wake, unplug and replug, log out and in on hardware.
 9. What the lens sees at the parked angle of -75 degrees (needs a person to look at the picture).
 10. Why two streams stopped at an arrow press in an earlier build (test 83).
+12. The live preview in a real browser, and the looks and sliders seen in a picture (session 10).
 11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.

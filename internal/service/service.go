@@ -40,6 +40,7 @@ type Hardware interface {
 	Mode() (uint8, error)
 	SetMode(uint8) error
 	CameraInUse() (inUse, known bool)
+	MicInUse() bool
 	Picture(control int) (picture.Range, error)
 	SetPicture(control int, value int32) error
 }
@@ -124,13 +125,15 @@ type Status struct {
 	Camera    automation.Camera
 	Parked    bool
 	Privacy   bool
+	Hold      bool // lens kept up without a camera session
+	StayUp    bool // the user asked for that
 }
 
 // Status returns the current snapshot.
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Status{Connected: s.machine.Connected(), State: s.machine.State(), Camera: s.machine.Camera(), Parked: s.machine.Parked(), Privacy: s.machine.Privacy()}
+	return Status{Connected: s.machine.Connected(), State: s.machine.State(), Camera: s.machine.Camera(), Parked: s.machine.Parked(), Privacy: s.machine.Privacy(), Hold: s.machine.Hold(), StayUp: s.state.StayUp}
 }
 
 // Run processes events until ctx ends, then waits for running commands.
@@ -229,6 +232,9 @@ func (s *Service) park() error {
 // an app is streaming: the firmware leaves privacy by itself on stream
 // start, and a write in mid-stream can stop the video (test 62).
 func (s *Service) keepMicLive() {
+	if !s.guardsMic() {
+		return
+	}
 	// The firmware enters privacy a moment after the lens arrives, and may
 	// ignore a write sent too early, so watch for a while instead of
 	// writing once.
@@ -258,14 +264,15 @@ func (s *Service) keepMicLive() {
 	}
 }
 
-// wake returns the lens to the remembered or configured position. It writes
+// wake raises the lens to the startup position the user saved. It writes
 // no mode: the firmware resumes the last mode when the stream starts.
+//
+// It does not return to "where the lens was before parking": after a
+// tracked stream the camera reports a position that is not where the lens
+// was (docs/hardware/verification.md, test 71), which sent the lens to 0, 0.
 func (s *Service) wake() error {
 	s.mu.Lock()
 	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
-	if s.cfg.RestorePosition && s.state.HasSavedPosition && s.state.SavedTilt > ParkZoneTilt {
-		target = Position{Pan: s.state.SavedPan, Tilt: s.state.SavedTilt}
-	}
 	s.mu.Unlock()
 	if err := s.hw.Move(target); err != nil {
 		return err
@@ -296,6 +303,7 @@ func (s *Service) applyTracking(force bool) {
 		mode = ModeTracking
 	}
 	skip := s.machine.Privacy() || s.machine.Parked() // never leave Privacy Mode as a side effect
+	skip = skip || !s.cfg.Automation                  // switched off: send nothing
 	paused := s.previewPaused
 	s.mu.Unlock()
 	if skip {
@@ -349,8 +357,11 @@ func (s *Service) PictureStatus() []PictureReading {
 // asks for. A control the camera lacks is skipped.
 func (s *Service) ApplyPicture() error {
 	s.mu.Lock()
-	look := s.cfg.Picture
+	look, on := s.cfg.Picture, s.cfg.Automation
 	s.mu.Unlock()
+	if !on {
+		return nil // switched off: the camera keeps whatever it has
+	}
 	var first error
 	for _, c := range picture.Controls {
 		r, err := s.hw.Picture(c.ID)
@@ -611,7 +622,7 @@ func (s *Service) Resync() {
 	if err := s.ApplyPicture(); err != nil {
 		s.log.Warn("could not apply picture settings", "error", err.Error())
 	}
-	s.Post(automation.Event{Kind: automation.EvConnected, Camera: s.cameraState(), Parked: parked, Privacy: held})
+	s.Post(automation.Event{Kind: automation.EvConnected, Camera: s.cameraState(), Parked: parked, Privacy: held, Hold: s.wantHold()})
 }
 
 // CameraChanged re-reads camera activity after a macOS notification.
@@ -643,12 +654,109 @@ func (s *Service) cameraState() automation.Camera {
 	}
 }
 
+// guardsMic reports whether the service should release a privacy mode the
+// camera entered by itself.
+func (s *Service) guardsMic() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Automation && s.cfg.KeepMicOn
+}
+
+// GuardMic releases the camera's privacy mode when the camera entered it
+// by itself, because that mode mutes the microphone. The caller runs it on
+// a slow timer. It reads the mode and writes only when needed.
+//
+// It leaves alone: a Privacy Mode the user switched on here, a stream in
+// progress (the firmware leaves privacy by itself when a stream starts, and
+// a write in mid-stream can stop the video), and the quiet time after a
+// lens move.
+func (s *Service) GuardMic() {
+	if !s.guardsMic() {
+		return
+	}
+	s.mu.Lock()
+	skip := !s.machine.Connected() || s.machine.Privacy() || s.state.PrivacyHeld ||
+		s.machine.State() == automation.Suspended || time.Since(s.lastZone) < s.timing.ModeQuiet
+	s.mu.Unlock()
+	if skip {
+		return
+	}
+	if inUse, known := s.hw.CameraInUse(); !known || inUse {
+		return
+	}
+	if mode, err := s.hw.Mode(); err != nil || mode != ModePrivacy {
+		return
+	}
+	if err := s.hw.SetMode(ModeIdle); err != nil {
+		s.log.Warn("could not release the camera's privacy mode; the microphone may be muted", "error", err.Error())
+		return
+	}
+	s.log.Info("the camera had entered its privacy mode by itself; released so the microphone stays live")
+}
+
+// wantHold reports whether the lens should be up although no app uses the
+// camera: the user asked for it, or the microphone is in use and the user
+// chose to have the lens ready then.
+func (s *Service) wantHold() bool {
+	s.mu.Lock()
+	stay, onMic := s.state.StayUp, s.cfg.RaiseOnMic
+	s.mu.Unlock()
+	return stay || (onMic && s.hw.MicInUse())
+}
+
+// MicSettle is how long the microphone must stay in use before the lens is
+// raised for it. Short uses (a system sound check, a level meter opening)
+// should not move the lens.
+const MicSettle = 1500 * time.Millisecond
+
+// MicChanged re-reads microphone activity after a macOS notification.
+func (s *Service) MicChanged() {
+	if s.hw.MicInUse() {
+		s.mu.Lock()
+		onMic := s.cfg.RaiseOnMic
+		s.mu.Unlock()
+		if !onMic {
+			return
+		}
+		time.Sleep(s.micSettle())
+	}
+	s.Post(automation.Event{Kind: automation.EvHold, Hold: s.wantHold()})
+}
+
+func (s *Service) micSettle() time.Duration {
+	if s.timing.WakeSettle < time.Second { // tests
+		return s.timing.WakeSettle
+	}
+	return MicSettle
+}
+
+// SetStayUp keeps the lens up until it is switched off again, and remembers
+// the choice across restarts.
+func (s *Service) SetStayUp(on bool) {
+	s.mu.Lock()
+	s.state.StayUp = on
+	st := s.state
+	s.mu.Unlock()
+	s.persist(st)
+	s.Post(automation.Event{Kind: automation.EvHold, Hold: s.wantHold()})
+}
+
 // UpdateConfig applies new settings. The caller validates and stores them.
 func (s *Service) UpdateConfig(cfg config.Config) {
 	s.mu.Lock()
-	lookChanged := s.cfg.Picture != cfg.Picture
+	lookChanged := s.cfg.Picture != cfg.Picture || (cfg.Automation && !s.cfg.Automation)
+	switchedOff := s.cfg.Automation && !cfg.Automation
+	parked := s.machine.Parked()
 	s.cfg = cfg
 	s.mu.Unlock()
+	if switchedOff {
+		s.dropPreview()
+		if parked {
+			// Hand the camera back with the lens up: with the service
+			// standing back nothing else would raise it.
+			s.Post(automation.Event{Kind: automation.EvManualWake})
+		}
+	}
 	if lookChanged {
 		if err := s.ApplyPicture(); err != nil {
 			s.log.Warn("could not apply picture settings", "error", err.Error())
@@ -656,4 +764,5 @@ func (s *Service) UpdateConfig(cfg config.Config) {
 	}
 	s.EndPreview()
 	s.Post(automation.Event{Kind: automation.EvSettings, Settings: cfg.Settings()})
+	s.Post(automation.Event{Kind: automation.EvHold, Hold: s.wantHold()})
 }

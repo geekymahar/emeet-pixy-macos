@@ -34,6 +34,53 @@ type Look struct {
 	Brighter    bool `json:"brighter"`
 	StudioLight bool `json:"studio_light"`
 	Soften      bool `json:"soften"`
+	Vivid       bool `json:"vivid"`
+	LowLight    bool `json:"low_light"`
+	// Manual holds values the user set by hand. A control set by hand
+	// ignores the looks above; the others still follow them.
+	Manual Manual `json:"manual"`
+}
+
+// Override is one control set by hand, in the camera's units.
+type Override struct {
+	On    bool  `json:"on"`
+	Value int32 `json:"value"`
+}
+
+// Manual is the set of hand-set controls.
+type Manual struct {
+	Brightness Override `json:"brightness"`
+	Contrast   Override `json:"contrast"`
+	Saturation Override `json:"saturation"`
+	Sharpness  Override `json:"sharpness"`
+	Backlight  Override `json:"backlight"`
+}
+
+// Of returns the hand-set value of a control.
+func (m *Manual) Of(control int) *Override {
+	switch control {
+	case Brightness:
+		return &m.Brightness
+	case Contrast:
+		return &m.Contrast
+	case Saturation:
+		return &m.Saturation
+	case Sharpness:
+		return &m.Sharpness
+	case Backlight:
+		return &m.Backlight
+	}
+	return nil
+}
+
+// ID returns the control number for a name, or 0.
+func ID(name string) int {
+	for _, c := range Controls {
+		if c.Name == name {
+			return c.ID
+		}
+	}
+	return 0
 }
 
 // shift moves from the default towards max (frac > 0) or min (frac < 0) by
@@ -51,11 +98,17 @@ func Target(control int, r Range, l Look) int32 {
 	if r.Min > r.Max {
 		return r.Cur // nonsense range: change nothing
 	}
+	if o := l.Manual.Of(control); o != nil && o.On {
+		return min(max(o.Value, r.Min), r.Max)
+	}
 	v := float64(r.Def)
 	switch control {
 	case Brightness:
 		if l.Brighter {
 			v += shift(r, 0.22)
+		}
+		if l.LowLight {
+			v += shift(r, 0.30)
 		}
 		if l.StudioLight {
 			v += shift(r, 0.12)
@@ -67,16 +120,25 @@ func Target(control int, r Range, l Look) int32 {
 		if l.Soften {
 			v += shift(r, -0.06)
 		}
+		if l.Vivid {
+			v += shift(r, 0.12)
+		}
+		if l.LowLight {
+			v += shift(r, -0.08)
+		}
 	case Saturation:
 		if l.StudioLight {
 			v += shift(r, 0.06)
+		}
+		if l.Vivid {
+			v += shift(r, 0.25)
 		}
 	case Sharpness:
 		if l.Soften {
 			v += shift(r, -0.75)
 		}
 	case Backlight:
-		if l.StudioLight {
+		if l.StudioLight || l.LowLight {
 			v = float64(r.Max)
 		}
 	}

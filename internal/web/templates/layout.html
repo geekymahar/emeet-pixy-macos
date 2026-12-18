@@ -15,6 +15,7 @@
     {{if .SignedIn}}
     <nav aria-label="Pages">
       <a href="/"{{if eq .Page "status"}} aria-current="page"{{end}}>Status</a>
+      <a href="/picture"{{if eq .Page "picture"}} aria-current="page"{{end}}>Picture</a>
       <a href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
     </nav>
     <form method="post" action="/logout">
@@ -37,5 +38,6 @@
   </div>
 </footer>
 {{if .AutoRefresh}}<script src="/static/app.js" defer></script>{{end}}
+{{if .Script}}<script src="/static/picture.js" defer></script>{{end}}
 </body>
 </html>{{end}}

@@ -27,12 +27,19 @@ const NeverPark = -1
 
 // Config is what the user can change.
 type Config struct {
-	Automation         bool `json:"automation"`
-	SmartParking       bool `json:"smart_parking"`
-	AutoWake           bool `json:"auto_wake"`
-	RestorePosition    bool `json:"restore_position"`
-	TrackingOnWake     bool `json:"tracking_on_wake"`
-	WakeFromPrivacy    bool `json:"wake_from_privacy"`
+	Automation      bool `json:"automation"`
+	SmartParking    bool `json:"smart_parking"`
+	AutoWake        bool `json:"auto_wake"`
+	RestorePosition bool `json:"restore_position"`
+	TrackingOnWake  bool `json:"tracking_on_wake"`
+	WakeFromPrivacy bool `json:"wake_from_privacy"`
+	// RaiseOnMic raises the lens as soon as an app uses the camera's
+	// microphone, so it is already up when the camera is switched on in a call.
+	RaiseOnMic bool `json:"raise_on_microphone"`
+	// KeepMicOn releases the privacy mode the camera enters by itself,
+	// because that mode mutes the microphone. It never touches a Privacy
+	// Mode the user switched on through this service.
+	KeepMicOn          bool `json:"keep_microphone_on"`
 	ParkTimeoutSeconds int  `json:"park_timeout_seconds"`
 	ParkTiltDegrees    int  `json:"park_tilt_degrees"`
 	OperatingPan       int  `json:"operating_pan_degrees"`
@@ -55,6 +62,7 @@ func Default() Config {
 		AutoWake:           true,
 		RestorePosition:    true,
 		TrackingOnWake:     true,
+		KeepMicOn:          true,
 		ParkTimeoutSeconds: 10,
 		ParkTiltDegrees:    DefaultParkTilt,
 		Dashboard:          true,
@@ -112,6 +120,8 @@ type State struct {
 	SavedPan         int32 `json:"saved_pan_arcsec"`
 	SavedTilt        int32 `json:"saved_tilt_arcsec"`
 	PrivacyHeld      bool  `json:"privacy_held"`
+	// StayUp keeps the lens up until the user switches it off.
+	StayUp bool `json:"stay_up"`
 }
 
 // Dir returns the data directory, creating it with owner-only access.

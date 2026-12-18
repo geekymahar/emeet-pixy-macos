@@ -63,3 +63,33 @@ func TestTargetStaysInsideAnyRange(t *testing.T) {
 		t.Errorf("nonsense range changed the value to %d", got)
 	}
 }
+
+func TestHandSetValueWinsOverLooksAndIsClamped(t *testing.T) {
+	r := Range{Cur: 128, Min: 0, Max: 255, Def: 128}
+	l := Look{Brighter: true, StudioLight: true}
+	l.Manual.Brightness = Override{On: true, Value: 90}
+	if got := Target(Brightness, r, l); got != 90 {
+		t.Fatalf("brightness = %d, want the hand-set 90", got)
+	}
+	if got, auto := Target(Contrast, r, l), Target(Contrast, r, Look{StudioLight: true}); got != auto {
+		t.Fatalf("contrast = %d, want it to keep following the looks (%d)", got, auto)
+	}
+	l.Manual.Brightness.Value = 9000
+	if got := Target(Brightness, r, l); got != 255 {
+		t.Fatalf("out-of-range hand value gave %d, want 255", got)
+	}
+	l.Manual.Brightness = Override{}
+	if got, auto := Target(Brightness, r, l), Target(Brightness, r, Look{Brighter: true, StudioLight: true}); got != auto {
+		t.Fatalf("back to auto gave %d, want %d", got, auto)
+	}
+}
+
+func TestNewLooksStayInsideTheRange(t *testing.T) {
+	for _, c := range Controls {
+		for _, r := range []Range{{128, 0, 255, 128}, {1, 1, 2, 1}, {250, 0, 255, 250}} {
+			if got := Target(c.ID, r, Look{Vivid: true, LowLight: true, Brighter: true, StudioLight: true}); got < r.Min || got > r.Max {
+				t.Errorf("%s in %+v = %d", c.Name, r, got)
+			}
+		}
+	}
+}

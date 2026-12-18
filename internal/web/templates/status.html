@@ -12,7 +12,7 @@
     <div><dt>Camera in use</dt><dd>{{.InUse}}</dd></div>
     <div><dt>Hardware Privacy Mode</dt><dd>{{if .S.HardwarePrivacy}}on{{else}}off{{end}}</dd></div>
     <div><dt>Microphone</dt><dd>{{.Mic}}</dd></div>
-    <div><dt>Automation</dt><dd>{{if .S.Automation}}on{{else}}off{{end}}<small>{{.ParkRule}}</small></dd></div>
+    <div><dt>PIXY control</dt><dd>{{if .S.Automation}}on{{else}}off{{end}}<small>{{if .S.Automation}}{{.ParkRule}}{{else}}nothing is sent to the camera{{end}}</small></dd></div>
     <div><dt>Control channel</dt><dd>{{.S.ControlChannel}}{{if eq .S.ControlChannel "busy"}}<small>Quit EMEET STUDIO to free it.</small>{{end}}</dd></div>
   </dl>
 </section>
@@ -20,7 +20,19 @@
 <section class="panel" aria-labelledby="controls-title">
   <div class="panel-head">
     <h2 id="controls-title">Controls</h2>
-    {{if not .S.DeviceConnected}}<p>Connect the camera to use these controls.</p>{{end}}
+    {{if not .S.DeviceConnected}}<p>Connect the camera to use these controls.</p>{{else if not .S.Automation}}<p>PIXY control is off, so the controls below are off too.</p>{{end}}
+  </div>
+
+  <div class="row">
+    <div>
+      <h3>PIXY control</h3>
+      <p>{{if .S.Automation}}On: the service parks and raises the lens, keeps the microphone on and applies your framing and picture choices.{{else}}Off: the service keeps running but sends nothing to the camera. The camera’s own features are in charge, including its privacy mode.{{end}}</p>
+    </div>
+    <form method="post" action="/action" class="seg-inline">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" name="do" value="automation-on" class="btn" aria-pressed="{{.S.Automation}}">On</button>
+      <button type="submit" name="do" value="automation-off" class="btn" aria-pressed="{{not .S.Automation}}">Off</button>
+    </form>
   </div>
 
   <div class="row">
@@ -37,8 +49,19 @@
 
   <div class="row">
     <div>
+      <h3>Stay up</h3>
+      <p>Keeps the lens up while no app uses the camera. Switch it on before a meeting and nobody sees the lens rise when you turn your camera on. {{if and .S.LensHeld (not .S.StayUp)}}<span class="why">The lens is up now because an app is using the microphone.</span>{{end}}</p>
+    </div>
+    <form method="post" action="/action">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <button type="submit" name="do" value="{{if .S.StayUp}}stay-up-off{{else}}stay-up-on{{end}}" class="btn" aria-pressed="{{.S.StayUp}}"{{if not .CanStay}} disabled{{end}}>Stay up</button>
+    </form>
+  </div>
+
+  <div class="row">
+    <div>
       <h3>Hardware Privacy Mode</h3>
-      <p>The camera’s own privacy mode. It covers the lens, stops the picture for every app and mutes the camera’s microphone, and automation never turns it off. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
+      <p>The camera’s own privacy mode. It covers the lens, stops the picture for every app and mutes the camera’s microphone. It stays on until you turn it off here. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -103,29 +126,9 @@
   <div class="row">
     <div>
       <h3>Picture</h3>
-      <p>Set inside the camera, so every app gets the same picture. Soften lowers the camera’s sharpening; it is not face retouching.</p>
+      <p>Live preview, looks such as Studio light, and sliders for brightness, contrast, saturation and sharpness.</p>
     </div>
-    <form method="post" action="/action">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="{{if .S.Brighter}}brighter-off{{else}}brighter-on{{end}}" class="btn" aria-pressed="{{.S.Brighter}}"{{if not .S.DeviceConnected}} disabled{{end}}>Brighter</button>
-      <button type="submit" name="do" value="{{if .S.StudioLight}}studio-off{{else}}studio-on{{end}}" class="btn" aria-pressed="{{.S.StudioLight}}"{{if not .S.DeviceConnected}} disabled{{end}}>Studio light</button>
-      <button type="submit" name="do" value="{{if .S.Soften}}soft-off{{else}}soft-on{{end}}" class="btn" aria-pressed="{{.S.Soften}}"{{if not .S.DeviceConnected}} disabled{{end}}>Soften</button>
-    </form>
-  </div>
-
-  <div class="row">
-    <div>
-      <h3>Automation</h3>
-      <p>Parks the lens when no app uses the camera and raises it when one starts. Currently {{if .S.Automation}}on{{else}}paused{{end}}.</p>
-    </div>
-    <form method="post" action="/action">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{if .S.Automation}}
-      <button type="submit" name="do" value="automation-off" class="btn">Pause</button>
-      {{else}}
-      <button type="submit" name="do" value="automation-on" class="btn">Resume</button>
-      {{end}}
-    </form>
+    <a class="btn" href="/picture">Open Picture</a>
   </div>
 </section>
 

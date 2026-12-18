@@ -68,7 +68,7 @@ Known limits:
 
 - The connection is plain HTTP on loopback. A program that already runs as the owner can read the session cookie from the browser profile or ask the socket for its own link; that program could also run `pixyctl`, so the dashboard adds no new power.
 - The one-time link is passed to `/usr/bin/open` as an argument, so other processes of the same user can see it for a moment. It works once and expires after a minute.
-- Sessions live in memory for 12 hours and end when the service restarts. At most 8 sessions and 8 unused links exist at a time.
+- A browser that signed in stays signed in for a year, across restarts of the service and the Mac. The service keeps only a SHA-256 hash of each session cookie with its expiry, in `dashboard-sessions.json` (owner-only, in the data directory); the file cannot be used to sign in. Sign out removes the entry. At most 8 sessions and 8 unused links exist at a time. The owner asked for no sign-in at all; this is the middle: one sign-in per browser. Trade-off against the earlier 12 hours: a copied browser profile stays valid for longer.
 - There is no rate limit on sign-in attempts. The token has 256 random bits.
 
 ## Picture controls and lens buttons (added with session 7)
@@ -81,3 +81,12 @@ Known limits:
 - An arrow press during a tracked stream writes the idle mode once (documented in `docs/hardware/protocol.md`) and tracking is written back on save, on a framing choice, or after 2 minutes. No new command is involved.
 - Smart Parking now stops at 75 degrees down so the camera does not mute its microphone. The lens is then not covered and may see part of the desk. This is weaker for the picture than the old angle and is stated on the dashboard and in the usage notes; hardware Privacy Mode is the control for a covered lens.
 - The dashboard answers to three exact addresses on its port: `127.0.0.1`, `localhost` and `pixy.localhost`. Any other Host is refused (`TestHostHeaderIsChecked` covers look-alike names). The listener is still bound to 127.0.0.1 only. Checked on the installed service: 403 for `evil.pixy.localhost`, sign-in and the lens controls worked through `pixy.localhost` in one browser.
+
+## Master switch, microphone features and the Picture page (added with session 10)
+
+- **Off switch.** With PIXY control off, the service refuses every command that would write to the camera and its background work (parking, waking, framing, picture, the microphone guard, re-applying Privacy Mode) sends nothing. Status reads continue. `TestSwitchedOffSendsNothing`.
+- **Microphone guard.** Every 15 s, and after each park, the service reads the camera's mode and ends the privacy mode if the camera entered it by itself. It never ends a Privacy Mode switched on through the service, and it does not write during a stream. This is a deliberate choice by the owner: a privacy mode triggered at the camera itself (for example by tilting the lens down by hand) is ended too, because it mutes the microphone. The setting "Keep the microphone on" turns the guard off.
+- **Raise on microphone use.** Uses the same CoreAudio "running somewhere" flag as the status display. The service still opens no audio session and cannot tell which app uses the microphone. Side effect to know: any app that holds the PIXY microphone for more than 1.5 s raises the lens, so the camera is uncovered more often. Off by default.
+- **Stay up** keeps the lens up until switched off, and survives restarts. The dashboard and `pixyctl status` show it. It never ends Privacy Mode.
+- **Live preview.** The Picture page asks the browser for the camera (`getUserMedia`). The video goes from the camera to the browser only: the service is not involved, nothing is recorded, and the page's Content Security Policy still forbids any connection except to the dashboard itself. `Permissions-Policy` allows the camera for the dashboard's own pages and denies the microphone, location and screen capture. The browser's own camera permission prompt applies. While the preview runs the camera is in use, so the lens rises, as with any other app.
+- **Picture sliders.** `POST /picture` takes one control name from a fixed list and one whole number, which must lie in the range the camera reports. Same session, origin and form-token checks as every other change.

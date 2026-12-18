@@ -35,6 +35,11 @@ const (
 	CmdSavePos    = "save-position"
 	CmdLook       = "look"    // Arg: brighter, studio, soft; needs On
 	CmdPicture    = "picture" // answers with the picture controls
+	// CmdPictureSet sets one picture control by hand. Arg: the control's
+	// name, or "all" with no Value. Value: the number; without it the
+	// control goes back to automatic (the looks, else the camera default).
+	CmdPictureSet = "picture-set"
+	CmdStayUp     = "stay-up" // needs On: keep the lens up until switched off
 )
 
 // Request is one command.
@@ -42,6 +47,8 @@ type Request struct {
 	Cmd string `json:"cmd"`
 	On  *bool  `json:"on,omitempty"`
 	Arg string `json:"arg,omitempty"`
+	// Value is a whole number for commands that take one.
+	Value *int `json:"value,omitempty"`
 }
 
 // PictureControl is one camera picture control, in the camera's units.
@@ -52,6 +59,7 @@ type PictureControl struct {
 	Max     int32  `json:"max"`
 	Default int32  `json:"default"`
 	Target  int32  `json:"target"`
+	Manual  bool   `json:"manual"` // set by hand, not by a look
 }
 
 // Status describes the service and the camera. It holds no serial number
@@ -83,6 +91,15 @@ type Status struct {
 	// TrackingPaused: tracking is switched off for a short time because
 	// the lens is being positioned by hand.
 	TrackingPaused bool `json:"tracking_paused"`
+	Vivid          bool `json:"look_vivid"`
+	LowLight       bool `json:"look_low_light"`
+	// StayUp: the user asked to keep the lens up. LensHeld: the lens is
+	// being kept up without a camera session, for that reason or because
+	// the microphone is in use and RaiseOnMic is on.
+	StayUp     bool `json:"stay_up"`
+	LensHeld   bool `json:"lens_held"`
+	RaiseOnMic bool `json:"raise_on_microphone"`
+	KeepMicOn  bool `json:"keep_microphone_on"`
 }
 
 // Response answers one request.
