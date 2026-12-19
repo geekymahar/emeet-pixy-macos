@@ -315,9 +315,18 @@ static int puRead(Uvc *u, const PuControl *c, pixy_range *out) {
         }
         break;
     case kKindPowerLine:
-        // Off, 50 Hz, 60 Hz. Cameras need not answer GET_MIN and GET_MAX here.
+        // Off, 50 Hz, 60 Hz. Cameras need not answer GET_MIN and GET_MAX here;
+        // one that does says which of the three it has.
         out->min = 0;
         out->max = 2;
+        {
+            int32_t lo = 0, hi = 2;
+            if (puReq(u, kGetMin, c, &lo) == kIOReturnSuccess && puReq(u, kGetMax, c, &hi) == kIOReturnSuccess &&
+                lo >= 0 && hi <= 2 && lo <= hi) {
+                out->min = lo;
+                out->max = hi;
+            }
+        }
         kr = puReq(u, kGetCur, c, &out->cur);
         if (kr == kIOReturnSuccess && puReq(u, kGetDef, c, &out->def) != kIOReturnSuccess) out->def = out->cur;
         break;

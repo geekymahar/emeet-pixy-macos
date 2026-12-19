@@ -339,6 +339,31 @@ Automated macOS tests only, in the test browser. Nothing was sent to the camera,
 
 Not tested: the lens map, the give at the end of the lens's travel, the mode pick and the refusal shake (they need Manual mode or a refused request); Safari and Firefox, where the page transition falls back to a plain swap if the browser lacks it; how the motion feels to a person.
 
+## Session 17 (2026-12-19): write tests for the controls of session 15, dashboard effects in Manual
+
+Real hardware, with the owner's go-ahead. The mode was switched from Privacy to Manual for the tests and back to Privacy at the end. No app showed the picture during the tests and nobody looked at one, so "Pass" below means the camera reported the new value, not that the picture was seen to change.
+
+| # | Check | Result |
+|---|---|---|
+| 131 | Zoom set to 130, read back | Pass |
+| 132 | Focus set to 300 | Pass; auto focus read 0 afterwards |
+| 133 | White balance set to 4000 | Pass; auto white balance read 0 afterwards |
+| 134 | Gain 20, hue 140, gamma 140 | Pass, each read back |
+| 135 | Exposure set to 200 (exposure mode to manual first) | **Fail.** The camera accepts both requests and keeps mode 8 (aperture priority) and exposure 300. Its GET_RES says modes 1 and 8 exist |
+| 136 | Flicker filter set to 60 Hz | **Fail.** Accepted, value stays 1 (50 Hz). GET_MIN is 1 and GET_MAX is 2, so this camera has no Off |
+| 137 | Out-of-range value and unknown control | Pass: refused with the range, nothing sent |
+| 138 | Reset of each control | Pass for zoom, hue, gamma and the three automatic switches. Gain stayed at 20 after its reset and was set back to 0 by hand |
+| 139 | Hand gestures off, per the upstream command | **Fail.** Accepted; the camera still answers "on" after 0.3 s and after 3 s |
+| 140 | Microphone sound to noise cancelling and to original | **Fail.** Accepted; the camera still answers "live" after 0.3 s and after 3 s |
+| 141 | Zoom 130, hue 140, focus 300 across lens down (Smart Parking) and `wake` | Pass: same values read while parked and after the lens came up |
+| 142 | Dashboard in Manual, test browser: lens map shown; Right moves the dot and the badge (15° to 20°), Left moves both back; pressed arrow shows the busy line | Pass |
+| 143 | A refused request (test 139 from the page) shows the red message with the shake | Pass |
+| 144 | Privacy chosen on the page: the tile shows busy, then the pick effect; the camera reports privacy | Pass |
+
+Changes made because of these results: a value the camera keeps is now reported as not done and is not stored as a wish; the flicker filter offers only the settings the camera's range allows.
+
+Not tested: any of this while an app shows the picture (exposure and flicker may only change then); what any setting does to the picture; the give at the end of the lens's travel (it would need many moves to the limit); a replug.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -358,4 +383,7 @@ Not tested: the lens map, the give at the end of the lens's travel, the mode pic
 15. The live picture, Mirror, and left and right seen in a real browser (session 13).
 16. The menu bar menu opened and used by hand; a real lock, screen sleep and unlock (session 14).
 17. Which picture sizes the browser gets from the camera at 1080p and 4K, and how smooth 4K is (session 14).
-18. Write tests for every control of session 15, with a person looking at the picture; whether each survives the lens going down and up, a new stream, and a replug; whether a gesture or audio write during a stream disturbs the stream; what each audio mode sounds like.
+18. The controls of session 15 seen in a picture by a person; whether they survive a new stream and a replug.
+19. Exposure and the flicker filter: do they change while an app shows the picture (tests 135, 136)?
+20. Gesture switch and audio mode: the upstream commands do not change this camera (tests 139, 140). The gesture answer carries two bytes, which may mean a gesture type and a state; no documented command for that is known, so nothing else was sent.
+21. A reset of gain leaves the camera's value in place (test 138).

@@ -311,6 +311,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(darwin.ErrNotFound)
 		}
 		cfg := c.svc.Config()
+		before := cfg.Picture.Manual
 		var reset []int // controls to write back to the camera's default
 		switch {
 		case req.Arg == "all" && req.Value == nil:
@@ -345,6 +346,15 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		for _, id := range reset {
 			if err := c.svc.ResetPicture(id); err != nil {
 				return fail(err)
+			}
+		}
+		// A camera can accept a value and keep the old one. Then say so and
+		// do not keep the wish, or the page would show a setting that is not there.
+		if req.Value != nil && cfg.Automation {
+			if cur, kept := c.keptPicture(req.Arg, int32(*req.Value)); kept {
+				cfg.Picture.Manual = before
+				c.svc.UpdateConfig(cfg)
+				return ipc.Response{Error: fmt.Sprintf("the camera accepted the command but kept %s at %d. It may only change this while an app shows the picture", req.Arg, cur), Picture: c.picture()}
 			}
 		}
 		resp := c.save(cfg)
@@ -693,6 +703,23 @@ func (c *control) picture() []ipc.PictureControl {
 			Default: r.Range.Def, Target: r.Target, Manual: o != nil && o.On})
 	}
 	return out
+}
+
+// keptPicture reports whether the camera still shows another value for a
+// control a moment after it was set, and that value.
+func (c *control) keptPicture(name string, want int32) (int32, bool) {
+	var cur int32
+	for try := 0; try < 3; try++ {
+		time.Sleep(250 * time.Millisecond)
+		for _, r := range c.svc.PictureStatus() {
+			if r.Name == name {
+				if cur = r.Range.Cur; cur == want {
+					return cur, false
+				}
+			}
+		}
+	}
+	return cur, true
 }
 
 func (c *control) save(cfg config.Config) ipc.Response {

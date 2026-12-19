@@ -829,7 +829,11 @@ func (s *Server) pictureViews() []pictureView {
 			v.Reset = "Reset" // back to the camera's default; there is no look behind it
 		}
 		if c.Name == "flicker" {
+			v.Toggle = false
 			for i, name := range []string{"Off", "50 Hz", "60 Hz"} {
+				if int32(i) < c.Min || int32(i) > c.Max {
+					continue // this camera does not have it
+				}
 				v.Choices = append(v.Choices, choice{Value: int32(i), Label: name, On: c.Target == int32(i)})
 			}
 		}

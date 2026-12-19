@@ -194,13 +194,16 @@ The choice on the picture (720p, 1080p, 4K) is what the page asks the browser fo
 
 ## More camera controls
 
-Adjust on the picture also has the camera's other controls: zoom (100 to 150, which is 1.0x to 1.5x), auto focus and focus, auto exposure, exposure and gain, auto white balance and white balance, hue, gamma, and the flicker filter (Off, 50 Hz, 60 Hz).
+Adjust on the picture also has the camera's other controls: zoom (100 to 150, which is 1.0x to 1.5x), auto focus and focus, auto exposure, exposure and gain, auto white balance and white balance, hue, gamma, and the flicker filter (50 Hz or 60 Hz on the tested camera).
 
 - They are settings inside the camera, so every app gets the result.
 - The tool leaves them as the camera has them until you change one. Reset puts a control back to the camera's default.
 - Moving focus, exposure, gain or white balance switches the matching automatic control off. Auto switches it back on.
+- On the tested camera, exposure and the flicker filter did not change with no app showing the picture. The tool then says "Not done" and keeps nothing.
 - From the command line: `pixyctl picture` lists them, `pixyctl picture set zoom 130` sets one, `pixyctl picture set zoom auto` resets it.
 
 ## Hand gestures and microphone sound
 
 At the bottom of Adjust, in the menu bar menu, and as `pixyctl gesture on|off` and `pixyctl audio noise-cancelling|live|original`. Gestures are the camera's own; the tool only switches them on or off. The microphone sound mode is how the camera processes its microphone for every app. Both are off limits in Privacy mode and when the mode is Off.
+
+On the tested camera the two switches do not work yet: the camera accepts the command and keeps its setting, and the tool reports that. Reading the current setting works.

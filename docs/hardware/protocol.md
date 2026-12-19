@@ -38,7 +38,7 @@ Eleven more standard controls were added in session 15. They are left as the cam
 | White balance temperature | processing unit | `0x0A` | 2 | 2300 to 7500 K | 5000 | 4.2.2.3.11 |
 | Hue | processing unit | `0x06` | 2 | 0 to 255 | 128 | 4.2.2.3.7 |
 | Gamma | processing unit | `0x09` | 2 | 0 to 255 | 128 | 4.2.2.3.10 |
-| Power line frequency | processing unit | `0x05` | 1 | 0 off, 1 50 Hz, 2 60 Hz | 1 | 4.2.2.3.6 |
+| Power line frequency | processing unit | `0x05` | 1 | 0 off, 1 50 Hz, 2 60 Hz; the tested camera reports 1 to 2 | 1 | 4.2.2.3.6 |
 
 Setting focus, exposure, gain or white balance by hand first switches the matching automatic control off. Switching the automatic control back on releases those values. The camera's one vendor-specific extension unit is never addressed.
 
@@ -61,6 +61,8 @@ Two more settings use the same report family (same upstream source, sections "In
 | Read gesture control | `09 04 02 01 00 01 00 01 02` |
 | Set audio mode | `09 05 01 00 00 01 00 01 <1 noise cancelling, 2 live, 3 original>`, wait 200 ms, then `09 05 01 05` |
 | Read audio mode | `09 05 00 04` |
+
+On the tested camera the two set commands above are accepted and change nothing (verification tests 139 and 140). They are kept as documented upstream; the tool reads the setting back and reports a failure.
 
 In an answer, byte 7 is the payload length and the value is the last payload byte (from byte 8). On the tested camera the audio answer carries one byte and the gesture answer two. Other values are refused before anything is sent. After a write the service reads the setting back and reports a failure if it did not change.
 
