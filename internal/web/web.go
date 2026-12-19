@@ -758,6 +758,14 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		s.done(w, r, id, resp, text, back(r))
 		return
+	case "position-manual":
+		name := strings.TrimSpace(r.PostForm.Get("name")) // empty: the saved position
+		text := "Manual mode goes to the saved position."
+		if name != "" {
+			text = "Manual mode goes to " + name + "."
+		}
+		s.done(w, r, id, s.backend.Do(ipc.Request{Cmd: ipc.CmdPosManual, Arg: name}), text, back(r))
+		return
 	case "position-go", "position-save", "position-delete":
 		name := strings.TrimSpace(r.PostForm.Get("name"))
 		if !config.ValidPositionName(name) {

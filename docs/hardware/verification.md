@@ -410,6 +410,21 @@ So the camera applies exposure and the flicker filter only while an app is showi
 
 Not tested: what the picture looked like.
 
+## Session 21 (2026-12-19): choosing where Manual mode goes
+
+Real hardware, Manual and Automatic, one temporary position (removed afterwards, the owner's own position untouched).
+
+| # | Check | Result |
+|---|---|---|
+| 160 | Saved position Yogesh (pan 10), second position Test Wide (pan 20), Manual starts here set to Test Wide | Pass: the lens moved to pan 20 at once |
+| 161 | Automatic, then Manual again | Pass: the lens went to pan 20, not to the saved position |
+| 162 | Manual starts here set to none | Pass: the lens went to the saved position (pan 10) |
+| 163 | Deleting the position that Manual starts at | Pass: the choice is cleared, Manual falls back to the saved position |
+| 164 | Unknown name, missing name | Refused with a message |
+| 165 | Settings page buttons "Manual starts here" and "Use the saved position" | Pass in the test browser, with the message shown |
+
+Not tested: park and wake in Manual with the choice set (the owner's app held the camera, so the lens did not park); a restart of the service with the choice set (the choice is stored in the settings file and covered by a unit test of the rule, not by a restart on hardware).
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

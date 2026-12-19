@@ -278,7 +278,8 @@ func (s *Service) keepMicLive() {
 // was (docs/hardware/verification.md, test 71), which sent the lens to 0, 0.
 func (s *Service) wake() error {
 	s.mu.Lock()
-	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
+	hp, ht := s.cfg.Home()
+	target := Position{Pan: int32(hp) * ArcsecPerDegree, Tilt: int32(ht) * ArcsecPerDegree}
 	s.mu.Unlock()
 	if err := s.hw.Move(target); err != nil {
 		return err
@@ -574,7 +575,8 @@ func (s *Service) SetManual() error {
 	if later {
 		s.trackingPending = true
 	}
-	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
+	hp, ht := s.cfg.Home()
+	target := Position{Pan: int32(hp) * ArcsecPerDegree, Tilt: int32(ht) * ArcsecPerDegree}
 	s.mu.Unlock()
 	if later {
 		return nil
@@ -840,7 +842,8 @@ func (s *Service) Away() bool {
 func (s *Service) MoveToSaved() error {
 	s.mu.Lock()
 	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
-	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
+	hp, ht := s.cfg.Home()
+	target := Position{Pan: int32(hp) * ArcsecPerDegree, Tilt: int32(ht) * ArcsecPerDegree}
 	s.mu.Unlock()
 	if blocked {
 		return ErrLensNotUp

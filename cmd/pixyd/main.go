@@ -255,6 +255,8 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return ipc.Response{Error: "audio needs noise-cancelling, live or original"}
 		}
 		return c.setFeature(darwin.FeatAudio, v)
+	case ipc.CmdPosManual:
+		return c.manualPosition(strings.TrimSpace(req.Arg))
 	case ipc.CmdPosSave, ipc.CmdPosGo, ipc.CmdPosDelete:
 		return c.position(req.Cmd, strings.TrimSpace(req.Arg))
 	case ipc.CmdPark:
@@ -441,6 +443,37 @@ func applyHotkey(text string) error {
 	return darwin.SetHotkey(k.Code, k.Mods)
 }
 
+// manualPosition chooses where Manual mode goes: a saved position, or none
+// for the saved position. In Manual mode with the lens up it goes there now.
+func (c *control) manualPosition(name string) ipc.Response {
+	cfg := c.svc.Config()
+	if name == "" || strings.EqualFold(name, "none") {
+		cfg.ManualPosition = ""
+	} else {
+		found := ""
+		for _, p := range cfg.Positions {
+			if strings.EqualFold(p.Name, name) {
+				found = p.Name
+			}
+		}
+		if found == "" {
+			return ipc.Response{Error: "there is no position called " + privacy.Sanitize(name)}
+		}
+		cfg.ManualPosition = found
+	}
+	if err := cfg.Validate(); err != nil {
+		return ipc.Response{Error: privacy.Sanitize(err.Error())}
+	}
+	c.svc.UpdateConfig(cfg)
+	resp := c.save(cfg)
+	if resp.OK && !cfg.TrackingOnWake {
+		if err := c.svc.MoveToSaved(); err != nil && !errors.Is(err, service.ErrLensNotUp) {
+			return ipc.Response{Error: privacy.Sanitize(err.Error())}
+		}
+	}
+	return resp
+}
+
 // position keeps, chooses or removes a named lens position.
 func (c *control) position(cmd, name string) ipc.Response {
 	if !config.ValidPositionName(name) {
@@ -484,6 +517,9 @@ func (c *control) position(cmd, name string) ipc.Response {
 	case ipc.CmdPosDelete:
 		if at < 0 {
 			return ipc.Response{Error: "there is no position called " + name}
+		}
+		if strings.EqualFold(cfg.ManualPosition, list[at].Name) {
+			cfg.ManualPosition = "" // it falls back to the saved position
 		}
 		cfg.Positions = append(list[:at], list[at+1:]...)
 	}
@@ -805,8 +841,9 @@ func (c *control) status() *ipc.Status {
 	}
 	for _, p := range cfg.Positions {
 		out.Positions = append(out.Positions, ipc.Position{Name: p.Name, Pan: p.Pan, Tilt: p.Tilt,
-			Active: p.Pan == cfg.OperatingPan && p.Tilt == cfg.OperatingTilt})
+			Active: p.Pan == cfg.OperatingPan && p.Tilt == cfg.OperatingTilt, Manual: strings.EqualFold(p.Name, cfg.ManualPosition)})
 	}
+	out.ManualPosition = cfg.ManualPosition
 	out.Away = c.svc.Away() && cfg.ParkOnLock
 	out.Gesture, out.AudioMode = c.features()
 	out.Extras = c.extraValues()

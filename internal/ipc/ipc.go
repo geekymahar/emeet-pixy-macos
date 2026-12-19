@@ -44,6 +44,7 @@ const (
 	CmdPosSave    = "position-save"   // Arg: a name. Keeps the current lens position under it
 	CmdPosGo      = "position-go"     // Arg: a name. Makes it the saved position and moves there in Manual mode
 	CmdPosDelete  = "position-delete" // Arg: a name
+	CmdPosManual  = "position-manual" // Arg: a name, or empty for the saved position. Where Manual mode goes
 	CmdExtra      = "extra"           // Arg: a name from Extras, Value: one of its values
 	CmdGesture    = "gesture"         // On: the camera's own hand gesture control
 	CmdAudio      = "audio"           // Arg: noise-cancelling, live or original
@@ -107,6 +108,7 @@ type Position struct {
 	Pan    int    `json:"pan"`
 	Tilt   int    `json:"tilt"`
 	Active bool   `json:"active,omitempty"`
+	Manual bool   `json:"manual,omitempty"` // where Manual mode goes
 }
 
 // Status describes the service and the camera. It holds no serial number
@@ -152,6 +154,9 @@ type Status struct {
 	// Positions are the named lens positions. Active marks the one that is
 	// the saved position now.
 	Positions []Position `json:"positions,omitempty"`
+	// ManualPosition is the name of the position Manual mode goes to, or empty
+	// for the saved position.
+	ManualPosition string `json:"manual_position,omitempty"`
 	// Away: the Mac is locked or its screen sleeps, and the lens is kept
 	// down for that reason.
 	Away bool `json:"away,omitempty"`

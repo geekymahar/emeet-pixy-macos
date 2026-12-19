@@ -70,18 +70,27 @@
   <div class="row">
     <div>
       <h2 id="start-title">Lens positions</h2>
-      <p>The lens points here every time it rises, and in Manual mode: {{.SavedPan}}, {{.SavedTilt}}. To add a position, choose Manual on the <a href="/">Status page</a>, place the lens with the arrows on the picture, type a name and press Save as. Up to 8 positions.</p>
+      <p>The lens points here every time it rises: {{.SavedPan}}, {{.SavedTilt}}. In Manual mode it goes to the position marked "Manual starts here" instead, if you chose one. To add a position, choose Manual on the <a href="/">Status page</a>, place the lens with the arrows on the picture, type a name and press Save as. Up to 8 positions.</p>
     </div>
   </div>
   {{range .S.Positions}}
   <form method="post" action="/action" class="row">
     <input type="hidden" name="csrf" value="{{$.CSRF}}">
     <input type="hidden" name="name" value="{{.Name}}">
-    <p class="spot-line"><strong>{{.Name}}</strong> pan {{.Pan}}, tilt {{.Tilt}} degrees{{if .Active}}, in use{{end}}</p>
+    <p class="spot-line"><strong>{{.Name}}</strong> pan {{.Pan}}, tilt {{.Tilt}} degrees{{if .Active}}, in use{{end}}{{if .Manual}}, Manual starts here{{end}}</p>
     <div class="spot-acts">
       <button type="submit" name="do" value="position-go" class="btn" aria-pressed="{{.Active}}">Use</button>
+      <button type="submit" name="do" value="position-manual" class="btn" aria-pressed="{{.Manual}}" title="Manual mode goes to this position">Manual starts here</button>
       <button type="submit" name="do" value="position-delete" class="btn btn-quiet">Remove</button>
     </div>
+  </form>
+  {{end}}
+  {{if .S.ManualPosition}}
+  <form method="post" action="/action" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="name" value="">
+    <p class="spot-line">Manual mode goes to {{.S.ManualPosition}}.</p>
+    <div class="spot-acts"><button type="submit" name="do" value="position-manual" class="btn btn-quiet">Use the saved position</button></div>
   </form>
   {{end}}
 </section>

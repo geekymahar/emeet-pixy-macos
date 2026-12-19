@@ -68,6 +68,7 @@ Move the lens and tune the picture
                              move the lens 5 degrees
   pixyctl save-position      use the current lens position after every wake
   pixyctl position list | save NAME | go NAME | delete NAME
+  pixyctl position manual NAME|none   where Manual mode goes (none: the saved position)
                              named lens positions, for example Desk and
                              Standing. "save" keeps where the lens is now;
                              "go" makes it the saved position and, in Manual
@@ -234,6 +235,18 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		return simple(sock, ipc.Request{Cmd: ipc.CmdAudio, Arg: args[1]}, "microphone sound: "+args[1], out, errOut)
 	case "position":
+		if len(args) >= 2 && args[1] == "manual" {
+			name := strings.Join(args[2:], " ")
+			if name == "" {
+				fmt.Fprintln(errOut, "usage: pixyctl position manual NAME | pixyctl position manual none")
+				return 2
+			}
+			say := "Manual mode goes to " + name + "."
+			if name == "none" {
+				name, say = "", "Manual mode goes to the saved position."
+			}
+			return simple(sock, ipc.Request{Cmd: ipc.CmdPosManual, Arg: name}, say, out, errOut)
+		}
 		verbs := map[string]string{"save": ipc.CmdPosSave, "go": ipc.CmdPosGo, "delete": ipc.CmdPosDelete}
 		if len(args) == 2 && args[1] == "list" {
 			st, code := fetch(sock, errOut)
@@ -248,7 +261,11 @@ func run(args []string, out, errOut io.Writer) int {
 				if p.Active {
 					mark = "*"
 				}
-				fmt.Fprintf(out, "%s %-24s pan %d, tilt %d degrees\n", mark, p.Name, p.Pan, p.Tilt)
+				note := ""
+				if p.Manual {
+					note = "  <- Manual starts here"
+				}
+				fmt.Fprintf(out, "%s %-24s pan %d, tilt %d degrees%s\n", mark, p.Name, p.Pan, p.Tilt, note)
 			}
 			return 0
 		}

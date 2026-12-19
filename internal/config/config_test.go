@@ -151,3 +151,29 @@ func TestPositionNamesAndLimits(t *testing.T) {
 		t.Error("more than the maximum number of positions was accepted")
 	}
 }
+
+func TestManualPositionChoosesWhereManualGoes(t *testing.T) {
+	c := Default()
+	c.OperatingPan, c.OperatingTilt = 5, -10
+	c.Positions = []Position{{Name: "Desk", Pan: 20, Tilt: -25}, {Name: "Wide", Pan: -15, Tilt: 0}}
+
+	c.TrackingOnWake = false
+	if p, tl := c.Home(); p != 5 || tl != -10 {
+		t.Fatalf("no choice: Manual goes to the saved position, got %d, %d", p, tl)
+	}
+	c.ManualPosition = "wide"
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if p, tl := c.Home(); p != -15 || tl != 0 {
+		t.Fatalf("Manual must go to Wide, got %d, %d", p, tl)
+	}
+	c.TrackingOnWake = true
+	if p, tl := c.Home(); p != 5 || tl != -10 {
+		t.Fatalf("Automatic still starts at the saved position, got %d, %d", p, tl)
+	}
+	c.ManualPosition = "Gone"
+	if c.Validate() == nil {
+		t.Fatal("a Manual position that is not saved must be refused")
+	}
+}

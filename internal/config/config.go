@@ -54,6 +54,9 @@ type Config struct {
 	// Positions are named places for the lens. Choosing one makes it the
 	// saved position (OperatingPan and OperatingTilt).
 	Positions []Position `json:"positions,omitempty"`
+	// ManualPosition names the position Manual mode goes to. Empty: the saved
+	// position, which is also where Automatic starts.
+	ManualPosition string `json:"manual_position,omitempty"`
 	// ParkOnLock lowers the lens when the Mac is locked or its screen
 	// sleeps, unless an app is using the camera.
 	ParkOnLock bool `json:"park_on_lock"`
@@ -151,6 +154,11 @@ func (c Config) Validate() error {
 	for _, p := range c.Positions {
 		if !ValidPositionName(p.Name) || p.Pan < -PanLimit || p.Pan > PanLimit || p.Tilt < OperatingTiltMin || p.Tilt > OperatingTiltMax {
 			return errors.New("a saved position has a bad name or lies outside the allowed range")
+		}
+	}
+	if c.ManualPosition != "" {
+		if _, ok := c.positionNamed(c.ManualPosition); !ok {
+			return errors.New("manual_position is not one of the saved positions")
 		}
 	}
 	if c.Hotkey != "" {
@@ -257,4 +265,24 @@ func Save(path string, v any) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+func (c Config) positionNamed(name string) (Position, bool) {
+	for _, p := range c.Positions {
+		if strings.EqualFold(p.Name, name) {
+			return p, true
+		}
+	}
+	return Position{}, false
+}
+
+// Home is where the lens goes when it rises: in Manual mode the chosen
+// Manual position if there is one, otherwise the saved position.
+func (c Config) Home() (pan, tilt int) {
+	if !c.TrackingOnWake && c.ManualPosition != "" {
+		if p, ok := c.positionNamed(c.ManualPosition); ok {
+			return p.Pan, p.Tilt
+		}
+	}
+	return c.OperatingPan, c.OperatingTilt
 }

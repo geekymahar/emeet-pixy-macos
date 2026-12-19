@@ -184,6 +184,8 @@ Up to 8 named places for the lens, for example Desk and Standing.
 - Use one: press its button on the picture, pick it in the menu bar menu, or run `pixyctl position go NAME`. It becomes the saved position. In Manual mode the lens turns there at once; in Automatic it is where the lens starts before the camera's tracking takes over.
 - Remove one: Settings, "Lens positions", or `pixyctl position delete NAME`.
 
+Manual mode can start at a different position from the saved one: on the Settings page press "Manual starts here" on a position, or run `pixyctl position manual NAME`. `pixyctl position manual none` goes back to the saved position. Automatic still starts at the saved position.
+
 ## Lens down when the Mac is locked
 
 On by default. When you lock the Mac or its screen sleeps, the lens goes down at once and stays down until you are back, also when Lens stays up is on. An app that is using the camera is left alone. Switch it off under Settings.
