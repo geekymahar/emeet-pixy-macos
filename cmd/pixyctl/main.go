@@ -211,6 +211,20 @@ func run(args []string, out, errOut io.Writer) int {
 				}
 			}
 		}
+		if len(args) == 2 {
+			for _, d := range ipc.Extras {
+				if d.Name == args[1] {
+					names := []string{}
+					for _, v := range d.Values {
+						names = append(names, v.Name)
+					}
+					fmt.Fprintf(errOut, "%s needs a value: pixyctl extra %s %s\n", d.Name, d.Name, strings.Join(names, "|"))
+					return 2
+				}
+			}
+			fmt.Fprintf(errOut, "no setting called %q. Run: pixyctl extra list\n", args[1])
+			return 2
+		}
 		fmt.Fprintln(errOut, "usage: pixyctl extra list | pixyctl extra NAME VALUE")
 		return 2
 	case "audio":
