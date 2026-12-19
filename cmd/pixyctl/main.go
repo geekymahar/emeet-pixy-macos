@@ -65,7 +65,7 @@ Move the lens and tune the picture
   pixyctl park               Smart Parking: tilt the lens down now
   pixyctl wake               raise the lens to its saved position
   pixyctl move left|right|up|down|center
-                             move the lens 5 degrees
+                             move the lens 1 degree
   pixyctl save-position      use the current lens position after every wake
   pixyctl position list | save NAME | go NAME | delete NAME
   pixyctl position manual NAME|none   where Manual mode goes (none: the saved position)

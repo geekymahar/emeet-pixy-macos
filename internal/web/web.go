@@ -481,7 +481,7 @@ func (s *Server) base(id, title, page string) map[string]any {
 		note = "The lens is down. It can be placed when it is up: turn the picture on, or choose Lens stays up."
 	case st.Mode == "manual":
 		badge, tone = "Manual: "+panWords(st.PanDegrees)+", "+tiltWords(st.TiltDegrees), "ok"
-		note = "Each press of an arrow turns the lens 5 degrees, the way you see it in the picture. Save position makes this the place the lens returns to."
+		note = "Each press of an arrow turns the lens 1 degree, the way you see it in the picture. Hold it to keep turning. Save position makes this the place the lens returns to."
 	case st.Mode == "down":
 		badge, note = "Lens down", "The arrows are off in Lens down mode."
 	case st.Mode == "privacy":
@@ -805,6 +805,19 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		text = "" // the picture shows it; a message for every press is noise
 	}
 	resp := s.backend.Do(a.req)
+	// A held arrow asks for the short answer: no page to build between steps.
+	if strings.HasPrefix(do, "move-") && r.Header.Get("X-Pixy-Quick") == "1" {
+		out := map[string]any{"ok": resp.OK}
+		if resp.OK {
+			st := s.backend.Status()
+			out["pan"], out["tilt"] = st.PanDegrees, st.TiltDegrees
+		} else {
+			out["error"] = resp.Error
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
+		return
+	}
 	if resp.OK && text == "" {
 		http.Redirect(w, r, back(r), http.StatusSeeOther)
 		return

@@ -412,6 +412,72 @@
   doc.addEventListener("visibilitychange", function () { sync(); poll(); });
   window.addEventListener("pagehide", stop);
 
+  // ---- Arrows: a press moves one step, holding keeps moving -----------
+  // One request at a time, so the lens never gets a queue of moves: the
+  // rate follows how fast the camera answers. A keyboard press still makes
+  // one step through the normal form.
+
+  var held = null;
+  var swallow = false;
+
+  function stopHold() {
+    if (!held) { return; }
+    var h = held;
+    held = null;
+    h.stopped = true;
+    window.clearTimeout(h.timer);
+    busy = Math.max(0, busy - 1);
+    if (h.pad) { h.pad.classList.remove("is-held"); }
+    poll();
+  }
+
+  function stepOnce(h) {
+    if (h.stopped || h.inflight) { return; }
+    h.inflight = true;
+    var body = new URLSearchParams();
+    body.append("csrf", h.csrf);
+    body.append("do", h.value);
+    fetch("/action", { method: "POST", body: body, credentials: "same-origin", headers: { "X-Pixy-Quick": "1" } })
+      .then(function (r) {
+        return r.json().then(function (d) {
+          h.inflight = false;
+          if (!d.ok) { say(d.error || "The request was refused."); stopHold(); return; }
+          var map = doc.querySelector(".lens-map");
+          if (map && !h.stopped) {
+            map.setAttribute("data-pan", d.pan);
+            map.setAttribute("data-tilt", d.tilt);
+            placeLens(lensAt());
+          }
+          if (!h.stopped) { h.timer = window.setTimeout(function () { stepOnce(h); }, 0); }
+        });
+      })
+      .catch(function () { h.inflight = false; say("The service is not answering. This page updates when it is back."); stopHold(); });
+  }
+
+  doc.addEventListener("pointerdown", function (e) {
+    if (e.pointerType === "mouse" && e.button !== 0) { return; }
+    var b = e.target.closest && e.target.closest(".joy-btn[name=\"do\"]");
+    if (!b || b.disabled || !/^move-(left|right|up|down)$/.test(b.value)) { return; }
+    var token = b.form && b.form.querySelector("[name=csrf]");
+    if (!token) { return; }
+    stopHold();
+    held = { value: b.value, csrf: token.value, inflight: false, stopped: false, timer: null, pad: b.closest(".joy-pad") };
+    busy++;
+    swallow = true; // the click that follows this press is this press
+    if (held.pad) { held.pad.classList.add("is-held"); }
+    var h = held;
+    stepOnce(h);
+    // Keep going only if the press is still down after a moment.
+    h.timer = window.setTimeout(function () { stepOnce(h); }, 320);
+  });
+  ["pointerup", "pointercancel", "blur"].forEach(function (t) { (t === "blur" ? window : doc).addEventListener(t, stopHold); });
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".joy-btn[name=\"do\"]");
+    if (b && swallow && /^move-(left|right|up|down)$/.test(b.value)) { swallow = false; e.preventDefault(); e.stopPropagation(); return; }
+    swallow = false;
+  }, true);
+  doc.addEventListener("contextmenu", function (e) { if (e.target.closest && e.target.closest(".joy-btn")) { e.preventDefault(); } });
+
   // ---- Live meters ------------------------------------------------------
   // Lighting, noise, sharpness and the exposure map are estimated here from a
   // small copy of the picture the page already shows. The frame rate counts
@@ -586,5 +652,6 @@
     form.requestSubmit(form.querySelector(".hotkey-save"));
   }, true);
 
+  if (part("view")) { part("view").classList.add("is-entering"); }
   after();
 })();

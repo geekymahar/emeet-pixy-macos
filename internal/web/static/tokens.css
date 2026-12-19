@@ -19,6 +19,9 @@
   --color-warn: oklch(48% 0.12 70); --color-warn-soft: oklch(95.5% 0.04 85);
   --color-ok: oklch(44% 0.12 150); --color-ok-soft: oklch(95% 0.035 150); --color-bad: oklch(48% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
   --color-clip-bright: oklch(62% 0.24 27); --color-clip-dark: oklch(50% 0.22 262);
+  --color-screen: oklch(17% 0.02 258); --color-screen-ink: oklch(84% 0.012 258); --color-bracket: oklch(100% 0 0 / 0.5);
+  --color-lens-core: oklch(15% 0.02 258); --color-lens-ring: oklch(30% 0.02 258); --color-lens-glint: oklch(100% 0 0 / 0.85);
+  --color-glass: oklch(100% 0 0 / 0.92);
   --color-shadow: oklch(50% 0.05 258 / 0.08);
   --font-display: ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif; --font-body: var(--font-display);
   --font-outlier: ui-monospace, "SF Mono", Menlo, monospace;

@@ -89,7 +89,7 @@ These need a person at the Mac and have not been run yet (see `docs/hardware/ver
 ```
 pixyctl framing auto        # the camera looks for your face and keeps it centred
 pixyctl framing manual      # the lens stays where you put it
-pixyctl move left           # also right, up, down, center: 5 degrees per step
+pixyctl move left           # also right, up, down, center: 1 degree per step
 pixyctl save-position       # the lens returns here after every wake
 pixyctl look brighter on    # also studio, soft, vivid, lowlight; "off" to remove
 pixyctl picture set contrast 150   # by hand; "auto" instead of the number hands it back
@@ -97,7 +97,7 @@ pixyctl stay-up on          # keep the lens up until "stay-up off"
 pixyctl picture             # what the camera's picture controls are set to
 ```
 
-The same controls are on the dashboard, in the Lens panel: two drawings show where the lens points (from above and from the side), and an arrow pad moves it 5 degrees per press. Save position keeps the current position as the one the lens returns to.
+The same controls are on the dashboard, in the Lens panel: two drawings show where the lens points (from above and from the side), and an arrow pad moves it 1 degree per press. Save position keeps the current position as the one the lens returns to.
 
 If automatic framing is on and an app is using the camera, the first arrow press pauses tracking, because tracking would move the lens straight back. Tracking returns when you press Save position, when you choose Automatic again, or 2 minutes after your last press. The pause ends when the app stops the camera.
 
@@ -223,3 +223,7 @@ With the picture on, the Meters button shows lighting, noise, sharpness, frame r
 ## Saving positions
 
 In Manual mode there is one Save position button under the arrows. If a saved position is in use (its button on the picture is highlighted), pressing it updates that position to where the lens points now. If none is in use, pressing it asks for a name and saves a new position. Choose a saved position by pressing its name on the picture.
+
+## Arrows and look
+
+The arrows move the lens 1 degree for a press. Hold one to keep moving; the lens follows about 8 degrees a second. The Meters cards are see-through, and the picture sits in a dark viewfinder frame.

@@ -437,7 +437,7 @@ func (s *Service) ResetPicture(control int) error {
 }
 
 // NudgeStep is how far one press of a direction button moves the lens.
-const NudgeStep = 5 * ArcsecPerDegree
+const NudgeStep = 1 * ArcsecPerDegree
 
 // ErrLensNotUp is returned when the lens cannot be positioned right now.
 var ErrLensNotUp = errors.New("the lens is parked or in Hardware Privacy Mode")
