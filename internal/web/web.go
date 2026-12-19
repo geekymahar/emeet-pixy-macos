@@ -441,7 +441,7 @@ func (s *Server) base(id, title, page string) map[string]any {
 		"Title": title, "Page": page,
 		"CSRF": s.csrf(id), "Flash": flash, "FlashBad": bad,
 		"S": st, "C": c, "Sig": s.signature(),
-		"Controls": s.pictureViews(), "Looks": lookViews(st),
+		"Controls": s.pictureViews(), "Looks": lookViews(st), "Extras": extraViews(st),
 		"CanPicture": st.Automation && st.DeviceConnected,
 		"CanFeature": st.Automation && st.DeviceConnected && !st.HardwarePrivacy,
 		"CanNudge":   st.Automation && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy && st.Mode == "manual",
@@ -638,6 +638,48 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 func flag(b bool) *bool { return &b }
 
 var yes, no = flag(true), flag(false)
+
+// extraView is one further camera setting on the page.
+type extraView struct {
+	Label, Help string
+	Choices     []extraChoice
+}
+
+type extraChoice struct {
+	Do, Label string
+	On        bool
+}
+
+func extraViews(st *ipc.Status) []extraView {
+	if st == nil {
+		return nil
+	}
+	var out []extraView
+	for _, d := range ipc.Extras {
+		now, ok := st.Extras[d.Name]
+		if !ok {
+			continue // the camera did not answer for this one
+		}
+		v := extraView{Label: d.Label, Help: d.Help}
+		for _, c := range d.Values {
+			v.Choices = append(v.Choices, extraChoice{Do: "extra-" + d.Name + "-" + c.Name, Label: c.Label, On: c.V == now})
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+func init() {
+	for _, d := range ipc.Extras {
+		for _, c := range d.Values {
+			val := c.V
+			actions["extra-"+d.Name+"-"+c.Name] = struct {
+				req  ipc.Request
+				done string
+			}{ipc.Request{Cmd: ipc.CmdExtra, Arg: d.Name, Value: &val}, d.Label + ": " + strings.ToLower(c.Label) + "."}
+		}
+	}
+}
 
 var actions = map[string]struct {
 	req  ipc.Request

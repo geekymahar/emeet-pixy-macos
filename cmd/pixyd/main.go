@@ -77,9 +77,30 @@ type control struct {
 	featAt   time.Time // when gesture and audio were last read
 	gesture  string
 	audioSet string
+	extras   map[string]int
 }
 
 var audioModes = map[string]uint8{"noise-cancelling": 1, "live": 2, "original": 3}
+
+var extraFeat = map[string]int{
+	"tracking-target": darwin.FeatTrackTarget, "focus-lock": darwin.FeatFocusLock, "exposure-lock": darwin.FeatExposureLock,
+	"white-balance-lock": darwin.FeatWhiteLock, "on-screen-display": darwin.FeatOSD,
+	"gesture-0": darwin.FeatGesture0, "gesture-1": darwin.FeatGesture1, "gesture-3": darwin.FeatGesture3,
+}
+
+// extraValues returns the further settings as last read by features.
+func (c *control) extraValues() map[string]int {
+	c.featMu.Lock()
+	defer c.featMu.Unlock()
+	if c.featAt.IsZero() {
+		return nil
+	}
+	out := make(map[string]int, len(c.extras))
+	for k, v := range c.extras {
+		out[k] = v
+	}
+	return out
+}
 
 // features returns the camera's gesture switch and audio mode. Reading
 // them opens the control channel, so the answer is kept for a minute.
@@ -105,6 +126,12 @@ func (c *control) features() (gesture, audio string) {
 			}
 		}
 	}
+	c.extras = map[string]int{}
+	for _, d := range ipc.Extras {
+		if v, err := c.cam.c.Feature(extraFeat[d.Name]); err == nil {
+			c.extras[d.Name] = int(v)
+		}
+	}
 	c.featAt = time.Now()
 	return c.gesture, c.audioSet
 }
@@ -125,11 +152,14 @@ func (c *control) setFeature(feature int, value uint8) ipc.Response {
 	if err != nil {
 		return ipc.Response{Error: privacy.Sanitize(err.Error())}
 	}
-	time.Sleep(300 * time.Millisecond)
-	if got, err := c.cam.c.Feature(feature); err != nil || got != value {
-		return ipc.Response{Error: "The camera accepted the command but did not report the new setting."}
+	// Some settings (the tracking target) take a moment to show.
+	for try := 0; try < 6; try++ {
+		time.Sleep(300 * time.Millisecond)
+		if got, err := c.cam.c.Feature(feature); err == nil && got == value {
+			return ipc.Response{OK: true}
+		}
 	}
-	return ipc.Response{OK: true}
+	return ipc.Response{Error: "The camera accepted the command but did not report the new setting."}
 }
 
 const maxEvents = 20
@@ -207,6 +237,18 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return *bad
 		}
 		return c.setFeature(darwin.FeatGesture, map[bool]uint8{true: 1, false: 0}[on])
+	case ipc.CmdExtra:
+		for _, d := range ipc.Extras {
+			if d.Name != req.Arg || req.Value == nil {
+				continue
+			}
+			for _, v := range d.Values {
+				if v.V == *req.Value {
+					return c.setFeature(extraFeat[d.Name], uint8(v.V))
+				}
+			}
+		}
+		return ipc.Response{Error: "no such camera setting or value. Run: pixyctl extra list"}
 	case ipc.CmdAudio:
 		v, ok := audioModes[req.Arg]
 		if !ok {
@@ -767,6 +809,7 @@ func (c *control) status() *ipc.Status {
 	}
 	out.Away = c.svc.Away() && cfg.ParkOnLock
 	out.Gesture, out.AudioMode = c.features()
+	out.Extras = c.extraValues()
 	if out.Camera == "" {
 		out.Camera = "unknown"
 	}

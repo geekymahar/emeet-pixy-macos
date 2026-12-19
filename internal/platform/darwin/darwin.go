@@ -161,6 +161,15 @@ func (c *Camera) SetMode(mode uint8) error {
 const (
 	FeatGesture = int(C.PIXY_FEAT_GESTURE) // 0 off, 1 on
 	FeatAudio   = int(C.PIXY_FEAT_AUDIO)   // 1 noise cancelling, 2 live, 3 original
+
+	FeatFocusLock    = int(C.PIXY_FEAT_FOCUS_LOCK)
+	FeatExposureLock = int(C.PIXY_FEAT_EXPOSURE_LOCK)
+	FeatWhiteLock    = int(C.PIXY_FEAT_WHITE_LOCK)
+	FeatOSD          = int(C.PIXY_FEAT_OSD)
+	FeatTrackTarget  = int(C.PIXY_FEAT_TRACK_TARGET) // 1 face, 2 half body
+	FeatGesture0     = int(C.PIXY_FEAT_GESTURE_0)
+	FeatGesture1     = int(C.PIXY_FEAT_GESTURE_1)
+	FeatGesture3     = int(C.PIXY_FEAT_GESTURE_3)
 )
 
 // Feature reads the gesture switch or the audio mode.

@@ -44,6 +44,7 @@ const (
 	CmdPosSave    = "position-save"   // Arg: a name. Keeps the current lens position under it
 	CmdPosGo      = "position-go"     // Arg: a name. Makes it the saved position and moves there in Manual mode
 	CmdPosDelete  = "position-delete" // Arg: a name
+	CmdExtra      = "extra"           // Arg: a name from Extras, Value: one of its values
 	CmdGesture    = "gesture"         // On: the camera's own hand gesture control
 	CmdAudio      = "audio"           // Arg: noise-cancelling, live or original
 	CmdHotkey     = "hotkey"          // Arg: a combination such as ctrl+opt+cmd+U, or empty for none
@@ -67,6 +68,37 @@ type PictureControl struct {
 	Default int32  `json:"default"`
 	Target  int32  `json:"target"`
 	Manual  bool   `json:"manual"` // set by hand, not by a look
+}
+
+// ExtraDef describes one further camera setting: a switch, or a short list.
+type ExtraDef struct {
+	Name   string
+	Label  string
+	Help   string
+	Values []ExtraValue
+}
+
+// ExtraValue is one value an extra setting can have.
+type ExtraValue struct {
+	V     int
+	Name  string // on the command line
+	Label string // on the page
+}
+
+var onOff = []ExtraValue{{1, "on", "On"}, {0, "off", "Off"}}
+
+// Extras lists the further camera settings, found on real hardware in
+// verification session 19. What some of them do to the picture is not
+// yet confirmed by a person; the help text says so.
+var Extras = []ExtraDef{
+	{"tracking-target", "Follow", "What the camera frames in Automatic mode.", []ExtraValue{{1, "face", "Face"}, {2, "half-body", "Half body"}}},
+	{"focus-lock", "Focus lock", "Keeps the focus where it is.", onOff},
+	{"exposure-lock", "Exposure lock", "Keeps the brightness the camera chose.", onOff},
+	{"white-balance-lock", "White balance lock", "Keeps the colour balance the camera chose.", onOff},
+	{"on-screen-display", "On-screen display", "The camera's own overlay on the picture. Not yet seen what it shows.", onOff},
+	{"gesture-1", "Gesture 1", "One of the camera's hand gestures. Which one is not yet identified.", onOff},
+	{"gesture-3", "Gesture 3", "One of the camera's hand gestures. Which one is not yet identified.", onOff},
+	{"gesture-0", "Gesture 0", "One of the camera's hand gestures. Which one is not yet identified.", onOff},
 }
 
 // Position is a named lens position in whole degrees.
@@ -126,6 +158,8 @@ type Status struct {
 	// Gesture is "on", "off" or empty when it could not be read. AudioMode
 	// is "noise-cancelling", "live", "original" or empty.
 	Gesture   string `json:"gesture,omitempty"`
+	// Extras are the further camera settings that could be read, by name.
+	Extras map[string]int `json:"extras,omitempty"`
 	AudioMode string `json:"audio_mode,omitempty"`
 	// Hotkey is the keyboard shortcut as macOS writes it, or empty.
 	Hotkey string `json:"hotkey,omitempty"`

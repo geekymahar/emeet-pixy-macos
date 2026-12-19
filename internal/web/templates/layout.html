@@ -138,6 +138,13 @@
                   <button type="submit" name="do" value="audio-original" class="btn" aria-pressed="{{eq .S.AudioMode "original"}}"{{if not .CanFeature}} disabled{{end}}>Original</button>
                 </div>
                 {{end}}
+                {{range .Extras}}
+                <span title="{{.Help}}">{{.Label}}</span>
+                <div class="slider-ctl">
+                  {{range .Choices}}<button type="submit" name="do" value="{{.Do}}" class="btn" aria-pressed="{{.On}}"{{if not $.CanFeature}} disabled{{end}}>{{.Label}}</button>
+                  {{end}}
+                </div>
+                {{end}}
               </form>
               {{end}}
             </div>

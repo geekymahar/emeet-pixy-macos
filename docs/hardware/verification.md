@@ -380,6 +380,22 @@ Found on the way, and not good: eight probe queries taken from upstream's table 
 
 Not tested: what gesture types 0 to 4 are; any of the other heads that answered; whether the auto-privacy delay of 0 changes how the camera behaves.
 
+## Session 19 (2026-12-19): more camera settings from the same command family
+
+Real hardware, same rules as session 18 (single commands, devices 0, 1 category 0 and 6 and up never touched). Camera in Manual or Automatic for the tests, Privacy restored at the end. "Pass" means the camera reported the new value; nobody looked at a picture.
+
+| # | Check | Result |
+|---|---|---|
+| 150 | Focus lock, exposure lock, white balance lock: on, read, off, read | Pass, all three, status `20` |
+| 151 | On-screen display on, read, off, read | Pass. What it shows on the picture was not seen |
+| 152 | Picture flip: values `01 00` and `00 01` | Accepted, reads back 0 both times: no effect found. Not built |
+| 153 | Gesture types 0, 1 and 3 on and off | Pass, each read back. Type 4 refused (`40`), types 5 and 6 read 0 |
+| 154 | Tracking target: face, half body | Pass while tracking; full body refused (`40`). Reading it returns 0 when the camera is not tracking, so the page shows it only when read |
+| 155 | The same through `pixyctl extra`, and focus lock from the dashboard (More tab) | Pass |
+| 156 | Tracking target half body through the service, first try | Fail, read-back too early; passes with a longer wait |
+
+Not tested: what any lock does to a picture; what the on-screen display or gestures 0, 1, 3 are; whether the target survives the camera going idle (it read 0 after a minute with no app using the camera). Not built: privacy delay, focus mode, meter mode, flip (no effect or meaning unknown).
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

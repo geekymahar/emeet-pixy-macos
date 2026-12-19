@@ -73,3 +73,18 @@ Two more settings use the same report family (same upstream source, sections "In
 In an answer, byte 7 is the payload length and the value is the last payload byte (from byte 8). On the tested camera the audio answer carries one byte and the gesture answer two. Other values are refused before anything is sent. After a write the service reads the setting back and reports a failure if it did not change.
 
 Modes written: 0 idle, 1 tracking, 2 privacy. Mode 3 (standby) is only ever read. The serial-number query that upstream documents is not implemented anywhere in this repository.
+
+### Settings found in session 19
+
+Set heads send `00 <n> 00 <n>` and the payload; each read is the head one row below in the table. Status `20` accepted, `40` refused.
+
+| Setting | Set | Read | Values |
+|---|---|---|---|
+| Focus lock | `09 04 00 0d`, 1 byte | `09 04 00 0e` | 0 off, 1 on |
+| Exposure lock | `09 04 00 0b`, 1 byte | `09 04 00 0c` | 0 off, 1 on |
+| White balance lock | `09 04 00 09`, 1 byte | `09 04 00 0a` | 0 off, 1 on |
+| On-screen display | `09 04 00 05`, 1 byte | `09 04 00 06` | 0 off, 1 on |
+| Gesture type 0, 1, 3 | `09 04 02 00`, `<type> <0\|1>` | `09 04 02 01 00 01 00 01 <type>`, value in byte 9 | types 0 to 3 accepted, 4 refused |
+| Tracking target | `09 04 01 00`, `<kind>` and 12 zero bytes | `09 04 01 01`, kind in byte 8 | 1 face, 2 half body; 3 refused. Reads 0 when not tracking |
+
+Not built: flip (`09 04 00 08` accepted, reads 0), privacy delay, focus mode, meter mode.

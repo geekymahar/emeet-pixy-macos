@@ -78,6 +78,15 @@ int pixy_mode_set(uint8_t mode); // accepts 0, 1, 2 only
 enum {
     PIXY_FEAT_GESTURE = 1, // 0 off, 1 on
     PIXY_FEAT_AUDIO = 2,   // 1 noise cancelling, 2 live, 3 original
+    // Found on real hardware, verification session 19. 0 off, 1 on unless noted.
+    PIXY_FEAT_FOCUS_LOCK = 3,
+    PIXY_FEAT_EXPOSURE_LOCK = 4,
+    PIXY_FEAT_WHITE_LOCK = 5,
+    PIXY_FEAT_OSD = 6,
+    PIXY_FEAT_TRACK_TARGET = 7, // 1 face, 2 half body
+    PIXY_FEAT_GESTURE_0 = 8,    // gesture types 0, 1 and 3; type 2 is PIXY_FEAT_GESTURE
+    PIXY_FEAT_GESTURE_1 = 9,
+    PIXY_FEAT_GESTURE_3 = 10,
 };
 int pixy_feature_get(int feature, uint8_t *value);
 int pixy_feature_set(int feature, uint8_t value); // values outside the list above are refused

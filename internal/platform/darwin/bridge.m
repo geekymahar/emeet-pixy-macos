@@ -457,7 +457,7 @@ static void hidInput(void *ctx, IOReturn result, void *sender, IOHIDReportType t
 // Sends a query and waits for the report that starts with the same four
 // bytes. The answer's value is the last byte of its payload: byte 7 holds
 // the payload length and the payload starts at byte 8.
-static int hidQuery(const uint8_t *query, size_t n, uint8_t *value) {
+static int hidQueryAt(const uint8_t *query, size_t n, uint8_t *value, bool first) {
     Hid h;
     int rc = hidOpen(&h);
     if (rc != PIXY_OK) return rc;
@@ -472,7 +472,7 @@ static int hidQuery(const uint8_t *query, size_t n, uint8_t *value) {
         if (!w.got) {
             rc = PIXY_ERR_TIMEOUT;
         } else {
-            CFIndex at = 8 + (w.data[7] ? w.data[7] - 1 : 0);
+            CFIndex at = first ? 8 : 8 + (w.data[7] ? w.data[7] - 1 : 0);
             if (at >= w.len) {
                 rc = PIXY_ERR_IO;
             } else {
@@ -502,6 +502,8 @@ static int hidConfig(uint8_t iface, uint8_t value) {
     return rc;
 }
 
+static int hidQuery(const uint8_t *query, size_t n, uint8_t *value) { return hidQueryAt(query, n, value, false); }
+
 int pixy_mode_get(uint8_t *mode) {
     const uint8_t query[4] = {0x09, 0x01, 0x01, 0x01};
     return hidQuery(query, sizeof(query), mode);
@@ -512,14 +514,46 @@ int pixy_mode_set(uint8_t mode) {
     return hidConfig(0x01, mode);
 }
 
+// One-byte settings on device 4 with a plain get and set head.
+static bool simpleFeature(int feature, uint8_t *get, uint8_t *set) {
+    switch (feature) {
+    case PIXY_FEAT_FOCUS_LOCK: *get = 0x0e; *set = 0x0d; return true;
+    case PIXY_FEAT_EXPOSURE_LOCK: *get = 0x0c; *set = 0x0b; return true;
+    case PIXY_FEAT_WHITE_LOCK: *get = 0x0a; *set = 0x09; return true;
+    case PIXY_FEAT_OSD: *get = 0x06; *set = 0x05; return true;
+    }
+    return false;
+}
+
+// The gesture type a feature stands for, or -1.
+static int gestureType(int feature) {
+    switch (feature) {
+    case PIXY_FEAT_GESTURE_0: return 0;
+    case PIXY_FEAT_GESTURE_1: return 1;
+    case PIXY_FEAT_GESTURE: return 2;
+    case PIXY_FEAT_GESTURE_3: return 3;
+    }
+    return -1;
+}
+
 int pixy_feature_get(int feature, uint8_t *value) {
-    if (feature == PIXY_FEAT_GESTURE) {
-        const uint8_t query[9] = {0x09, 0x04, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, 0x02};
+    uint8_t g, st;
+    if (gestureType(feature) >= 0) {
+        const uint8_t query[9] = {0x09, 0x04, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, (uint8_t)gestureType(feature)};
         return hidQuery(query, sizeof(query), value);
     }
     if (feature == PIXY_FEAT_AUDIO) {
         const uint8_t query[4] = {0x09, 0x05, 0x00, 0x04};
         return hidQuery(query, sizeof(query), value);
+    }
+    if (simpleFeature(feature, &g, &st)) {
+        const uint8_t query[4] = {0x09, 0x04, 0x00, g};
+        return hidQuery(query, sizeof(query), value);
+    }
+    if (feature == PIXY_FEAT_TRACK_TARGET) {
+        // The answer is the target kind, then the live target box.
+        const uint8_t query[4] = {0x09, 0x04, 0x01, 0x01};
+        return hidQueryAt(query, sizeof(query), value, true);
     }
     return PIXY_ERR_ARG;
 }
@@ -532,23 +566,34 @@ static int hidSetV2(const uint8_t head[4], const uint8_t *payload, uint8_t n) {
     Hid h;
     int rc = hidOpen(&h);
     if (rc != PIXY_OK) return rc;
-    uint8_t report[16] = {head[0], head[1], head[2], head[3], 0x00, n, 0x00, n};
-    memcpy(report + 8, payload, n > 8 ? 8 : n);
+    uint8_t report[24] = {head[0], head[1], head[2], head[3], 0x00, n, 0x00, n};
+    if (n > 16) n = 16;
+    memcpy(report + 8, payload, n);
     rc = hidSend(&h, report, (size_t)8 + n);
     hidClose(&h);
     return rc;
 }
 
 int pixy_feature_set(int feature, uint8_t value) {
-    if (feature == PIXY_FEAT_GESTURE && value <= 1) {
-        // Gesture type 2 is the one the documented query reads.
+    uint8_t g, st;
+    if (gestureType(feature) >= 0 && value <= 1) {
         const uint8_t head[4] = {0x09, 0x04, 0x02, 0x00};
-        const uint8_t payload[2] = {0x02, value};
+        const uint8_t payload[2] = {(uint8_t)gestureType(feature), value};
         return hidSetV2(head, payload, 2);
     }
     if (feature == PIXY_FEAT_AUDIO && value >= 1 && value <= 3) {
         const uint8_t head[4] = {0x09, 0x05, 0x00, 0x03};
         return hidSetV2(head, &value, 1);
+    }
+    if (simpleFeature(feature, &g, &st) && value <= 1) {
+        const uint8_t head[4] = {0x09, 0x04, 0x00, st};
+        return hidSetV2(head, &value, 1);
+    }
+    if (feature == PIXY_FEAT_TRACK_TARGET && value >= 1 && value <= 2) {
+        // The kind, then three numbers sent as zero, as tested.
+        const uint8_t head[4] = {0x09, 0x04, 0x01, 0x00};
+        const uint8_t payload[13] = {value};
+        return hidSetV2(head, payload, 13);
     }
     return PIXY_ERR_ARG;
 }

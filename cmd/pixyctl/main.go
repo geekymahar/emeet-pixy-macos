@@ -83,6 +83,9 @@ Move the lens and tune the picture
                              white-balance-auto, white-balance, hue, gamma,
                              flicker (0 off, 1 50 Hz, 2 60 Hz)
   pixyctl gesture on|off     the camera's own hand gesture control
+  pixyctl extra list | extra NAME VALUE
+                             more camera settings: focus, exposure and white
+                             balance lock, what Automatic follows, single gestures
   pixyctl audio noise-cancelling|live|original
                              how the camera processes its microphone
 
@@ -180,6 +183,36 @@ func run(args []string, out, errOut io.Writer) int {
 		}
 		on := args[1] == "on"
 		return simple(sock, ipc.Request{Cmd: ipc.CmdGesture, On: &on}, "hand gestures: "+args[1], out, errOut)
+	case "extra":
+		if len(args) == 2 && args[1] == "list" {
+			st, code := fetch(sock, errOut)
+			if code != 0 {
+				return code
+			}
+			for _, d := range ipc.Extras {
+				now, names := "not read", []string{}
+				for _, v := range d.Values {
+					names = append(names, v.Name)
+					if got, ok := st.Extras[d.Name]; ok && got == v.V {
+						now = v.Name
+					}
+				}
+				fmt.Fprintf(out, "%-20s %-10s (%s)  %s\n", d.Name, now, strings.Join(names, "|"), d.Help)
+			}
+			return 0
+		}
+		if len(args) == 3 {
+			for _, d := range ipc.Extras {
+				for _, v := range d.Values {
+					if d.Name == args[1] && v.Name == args[2] {
+						val := v.V
+						return simple(sock, ipc.Request{Cmd: ipc.CmdExtra, Arg: d.Name, Value: &val}, d.Name+": "+v.Name, out, errOut)
+					}
+				}
+			}
+		}
+		fmt.Fprintln(errOut, "usage: pixyctl extra list | pixyctl extra NAME VALUE")
+		return 2
 	case "audio":
 		if len(args) != 2 {
 			fmt.Fprintln(errOut, "usage: pixyctl audio noise-cancelling|live|original")
