@@ -396,6 +396,20 @@ Real hardware, same rules as session 18 (single commands, devices 0, 1 category 
 
 Not tested: what any lock does to a picture; what the on-screen display or gestures 0, 1, 3 are; whether the target survives the camera going idle (it read 0 after a minute with no app using the camera). Not built: privacy delay, focus mode, meter mode, flip (no effect or meaning unknown).
 
+## Session 20 (2026-12-19): exposure and flicker with a picture running
+
+The owner had the dashboard picture on in a browser (camera in use), Manual mode. Automated read-back only; nobody reported what the picture looked like.
+
+| # | Check | Result |
+|---|---|---|
+| 157 | Exposure mode to manual, exposure 600 | Pass: reads manual and 600. Tests 135 failed the same commands with no picture running |
+| 158 | Flicker filter to 60 Hz | Pass: reads 2. Test 136 failed the same command with no picture running |
+| 159 | Reset: auto exposure and flicker 50 Hz restored | Pass. The exposure time keeps showing 600 while automatic exposure is on |
+
+So the camera applies exposure and the flicker filter only while an app is showing the picture. This confirms the guess made after session 17. The service still reports "Not done" if the camera keeps the old value, which is what the owner sees with no picture running.
+
+Not tested: what the picture looked like.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -416,7 +430,7 @@ Not tested: what any lock does to a picture; what the on-screen display or gestu
 16. The menu bar menu opened and used by hand; a real lock, screen sleep and unlock (session 14).
 17. Which picture sizes the browser gets from the camera at 1080p and 4K, and how smooth 4K is (session 14).
 18. The controls of session 15 seen in a picture by a person; whether they survive a new stream and a replug.
-19. Exposure and the flicker filter: do they change while an app shows the picture (tests 135, 136)?
+19. Answered in session 20: yes, they change while an app shows the picture. Not yet seen in a picture.
 20. Gesture switch and audio mode work since session 18. Open: which gesture each of the five types is; the switch only changes type 2.
 22. The auto-privacy delay reads 0 and its earlier value is unknown (session 18). Watch whether the camera still enters its privacy mode by itself.
 21. A reset of gain leaves the camera's value in place (test 138).

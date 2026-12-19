@@ -199,7 +199,7 @@ Adjust on the picture also has the camera's other controls: zoom (100 to 150, wh
 - They are settings inside the camera, so every app gets the result.
 - The tool leaves them as the camera has them until you change one. Reset puts a control back to the camera's default.
 - Moving focus, exposure, gain or white balance switches the matching automatic control off. Auto switches it back on.
-- On the tested camera, exposure and the flicker filter did not change with no app showing the picture. The tool then says "Not done" and keeps nothing.
+- On the tested camera, exposure and the flicker filter change only while an app is showing the picture. With no picture running the tool says "Not done" and keeps nothing.
 - From the command line: `pixyctl picture` lists them, `pixyctl picture set zoom 130` sets one, `pixyctl picture set zoom auto` resets it.
 
 ## Hand gestures and microphone sound
