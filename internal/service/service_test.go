@@ -1004,3 +1004,74 @@ func TestManualModeStopsTrackingThenGoesToTheSavedPosition(t *testing.T) {
 	p, _ := cam.Position()
 	t.Fatalf("lens at %+v, want the saved position %+v", p, want)
 }
+
+func TestLockingTheMacLowersTheLensEvenWithStayUp(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	cfg := quickConfig()
+	cfg.ParkOnLock = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	s.SetStayUp(true)
+	waitState(t, s, automation.Idle)
+
+	s.SetAway(true)
+	waitState(t, s, automation.Parked)
+	if !s.Away() {
+		t.Fatal("away not reported")
+	}
+	// Back at the Mac: Lens stays up applies again.
+	s.SetAway(false)
+	waitState(t, s, automation.Idle)
+}
+
+func TestLockingTheMacLeavesACameraSessionAlone(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeIdle}
+	cfg := quickConfig()
+	cfg.ParkOnLock = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	_, before := cam.lastMove()
+	s.SetAway(true)
+	time.Sleep(80 * time.Millisecond)
+	if _, n := cam.lastMove(); n != before || s.Status().State != automation.Active {
+		t.Fatalf("the lens moved during a camera session: state %v", s.Status().State)
+	}
+}
+
+func TestLockingTheMacDoesNothingWhenSwitchedOff(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	cfg := quickConfig()
+	cfg.ParkOnLock = false
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	s.SetStayUp(true)
+	waitState(t, s, automation.Idle)
+	s.SetAway(true)
+	time.Sleep(80 * time.Millisecond)
+	if s.Status().State != automation.Idle {
+		t.Fatalf("lens lowered although the setting is off: %v", s.Status().State)
+	}
+}
+
+func TestMoveToSavedNeedsTheLensUp(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, pos: Position{Tilt: -75 * ArcsecPerDegree}, mode: 3}
+	cfg := quickConfig()
+	cfg.OperatingPan, cfg.OperatingTilt = 20, 5
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Parked)
+	if err := s.MoveToSaved(); !errors.Is(err, ErrLensNotUp) {
+		t.Fatalf("parked: err = %v, want ErrLensNotUp", err)
+	}
+	s.SetStayUp(true)
+	waitState(t, s, automation.Idle)
+	if err := s.MoveToSaved(); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := cam.Position(); p != (Position{Pan: 20 * ArcsecPerDegree, Tilt: 5 * ArcsecPerDegree}) {
+		t.Fatalf("lens at %+v", p)
+	}
+}

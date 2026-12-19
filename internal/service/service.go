@@ -68,6 +68,7 @@ type Store interface {
 
 // Service owns the machine. All machine access happens on the Run goroutine.
 type Service struct {
+	away bool // the Mac is locked or its screen sleeps; guarded by mu
 	// OnChange, if set before Run, is called after every state change.
 	OnChange func(from, to automation.State)
 
@@ -778,8 +779,58 @@ func (s *Service) lensDown() bool {
 func (s *Service) wantHold() bool {
 	s.mu.Lock()
 	stay, onMic := s.state.StayUp, s.cfg.RaiseOnMic
+	away := s.away && s.cfg.ParkOnLock
 	s.mu.Unlock()
+	if away { // nobody is at the Mac: nothing keeps the lens up but a real camera session
+		return false
+	}
 	return stay || (onMic && s.hw.MicInUse())
+}
+
+// SetAway tells the service that the Mac was locked or its screen went to
+// sleep (true), or that the user is back (false). Away, the lens goes down
+// at once unless an app is using the camera, and neither "Lens stays up"
+// nor microphone use raises it. Back, the usual rules apply again.
+func (s *Service) SetAway(on bool) {
+	s.mu.Lock()
+	changed := s.away != on
+	s.away = on
+	act := s.cfg.ParkOnLock && s.cfg.Automation
+	lower := act && s.machine.Connected() && !s.machine.Parked() && !s.machine.Privacy()
+	s.mu.Unlock()
+	if !changed || !act {
+		return
+	}
+	if !on {
+		s.log.Info("the Mac is in use again; normal lens rules apply")
+		s.Post(automation.Event{Kind: automation.EvHold, Hold: s.wantHold()})
+		return
+	}
+	s.Post(automation.Event{Kind: automation.EvHold, Hold: false})
+	if inUse, known := s.hw.CameraInUse(); lower && known && !inUse {
+		s.log.Info("the Mac was locked or its screen sleeps; lowering the lens")
+		s.Post(automation.Event{Kind: automation.EvManualPark})
+	}
+}
+
+// Away reports whether the Mac is locked or its screen sleeps.
+func (s *Service) Away() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.away
+}
+
+// MoveToSaved turns the lens to the saved position now. It is for Manual
+// mode: in Automatic the camera's tracking would move the lens away again.
+func (s *Service) MoveToSaved() error {
+	s.mu.Lock()
+	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
+	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
+	s.mu.Unlock()
+	if blocked {
+		return ErrLensNotUp
+	}
+	return s.hw.Move(target)
 }
 
 // MicSettle is how long the microphone must stay in use before the lens is

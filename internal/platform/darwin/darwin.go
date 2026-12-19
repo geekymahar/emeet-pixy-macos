@@ -7,14 +7,18 @@ package darwin
 /*
 #cgo CFLAGS: -fobjc-arc -Wall
 #cgo LDFLAGS: -framework Foundation -framework IOKit -framework CoreMediaIO -framework CoreAudio -framework AppKit -framework Carbon
+#include <stdlib.h>
 #include "bridge.h"
 */
 import "C"
 
 import (
 	"errors"
+	"fmt"
 	"runtime"
+	"strings"
 	"sync"
+	"unsafe"
 )
 
 // Errors returned by hardware calls.
@@ -54,6 +58,8 @@ const (
 	WillSleep
 	DidWake
 	HotkeyPressed
+	Away // the Mac was locked or its screen went to sleep
+	Back // unlocked, or the screen woke
 )
 
 // PTZ is the gimbal position and limits in arc-seconds (3600 per degree).
@@ -206,6 +212,61 @@ func SetHotkey(code, mods int) error {
 // a macOS system shortcut, 2 by another app. A shortcut that only exists in
 // one app's menus cannot be seen from here.
 func HotkeyTaken(code, mods int) int { return int(C.pixy_hotkey_taken(C.int(code), C.int(mods))) }
+
+var (
+	menuMu   sync.Mutex
+	menuSink func(tag int)
+)
+
+// MenuItem is one line of the menu bar menu.
+type MenuItem struct {
+	Tag                         int
+	Title                       string
+	Checked, Disabled           bool
+	Separator, Submenu, EndMenu bool
+}
+
+// SetMenu shows the menu bar icon with these items, or removes it when
+// items is nil. symbol is an SF Symbols name. onPick is called with the
+// tag of a chosen item.
+func SetMenu(symbol, tip string, items []MenuItem, onPick func(tag int)) {
+	menuMu.Lock()
+	menuSink = onPick
+	menuMu.Unlock()
+	if items == nil {
+		C.pixy_menu_set(nil, nil, nil)
+		return
+	}
+	var b strings.Builder
+	clean := strings.NewReplacer("\t", " ", "\n", " ")
+	for _, it := range items {
+		flags := "-"
+		for _, f := range []struct {
+			on   bool
+			flag string
+		}{{it.Checked, "c"}, {it.Disabled, "d"}, {it.Separator, "s"}, {it.Submenu, "m"}, {it.EndMenu, "e"}} {
+			if f.on {
+				flags += f.flag
+			}
+		}
+		fmt.Fprintf(&b, "%d\t%s\t%s\n", it.Tag, flags, clean.Replace(it.Title))
+	}
+	cs, ct, cm := C.CString(symbol), C.CString(tip), C.CString(b.String())
+	defer C.free(unsafe.Pointer(cs))
+	defer C.free(unsafe.Pointer(ct))
+	defer C.free(unsafe.Pointer(cm))
+	C.pixy_menu_set(cs, ct, cm)
+}
+
+//export pixyGoMenu
+func pixyGoMenu(tag C.int) {
+	menuMu.Lock()
+	fn := menuSink
+	menuMu.Unlock()
+	if fn != nil {
+		go fn(int(tag))
+	}
+}
 
 // RunMain runs the macOS event loop. It must be called on the main thread
 // and does not return.

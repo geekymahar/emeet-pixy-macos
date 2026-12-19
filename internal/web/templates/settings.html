@@ -32,6 +32,16 @@
     <p>Off by default. When on, an app that starts the camera also ends Privacy mode.</p>
     <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
   </div>
+  <div class="field">
+    <label for="park_on_lock">Lens down when the Mac is locked</label>
+    <p>When you lock the Mac or its screen sleeps, the lens goes down at once and stays down until you are back, also when Lens stays up is on. It is left alone while an app is using the camera.</p>
+    <div class="control"><input type="checkbox" id="park_on_lock" name="park_on_lock"{{if .C.ParkOnLock}} checked{{end}}></div>
+  </div>
+  <div class="field">
+    <label for="menu_bar">Show the menu bar icon</label>
+    <p>A small camera icon at the top of the screen with the modes, Lens stays up, your positions and a link to this dashboard.</p>
+    <div class="control"><input type="checkbox" id="menu_bar" name="menu_bar"{{if .C.MenuBar}} checked{{end}}></div>
+  </div>
 
   <div class="form-end">
     <button type="submit" class="btn btn-primary">Save settings</button>
@@ -59,9 +69,20 @@
 <section class="panel" aria-labelledby="start-title">
   <div class="row">
     <div>
-      <h2 id="start-title">Saved position</h2>
-      <p>Where the lens points every time it rises, and in Manual mode: {{.SavedPan}}, {{.SavedTilt}}. To change it, choose Manual on the <a href="/">Status page</a>, place the lens with the arrows beside the picture, then press Save position.</p>
+      <h2 id="start-title">Lens positions</h2>
+      <p>The lens points here every time it rises, and in Manual mode: {{.SavedPan}}, {{.SavedTilt}}. To add a position, choose Manual on the <a href="/">Status page</a>, place the lens with the arrows on the picture, type a name and press Save as. Up to 8 positions.</p>
     </div>
   </div>
+  {{range .S.Positions}}
+  <form method="post" action="/action" class="row">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="name" value="{{.Name}}">
+    <p class="spot-line"><strong>{{.Name}}</strong> pan {{.Pan}}, tilt {{.Tilt}} degrees{{if .Active}}, in use{{end}}</p>
+    <div class="spot-acts">
+      <button type="submit" name="do" value="position-go" class="btn" aria-pressed="{{.Active}}">Use</button>
+      <button type="submit" name="do" value="position-delete" class="btn btn-quiet">Remove</button>
+    </div>
+  </form>
+  {{end}}
 </section>
 {{end}}

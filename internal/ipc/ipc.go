@@ -39,9 +39,12 @@ const (
 	// name, or "all" with no Value. Value: the number; without it the
 	// control goes back to automatic (the looks, else the camera default).
 	CmdPictureSet = "picture-set"
-	CmdStayUp     = "stay-up" // needs On: keep the lens up until switched off
-	CmdMode       = "mode"    // Arg: auto, manual, down, privacy or off
-	CmdHotkey     = "hotkey"  // Arg: a combination such as ctrl+opt+cmd+U, or empty for none
+	CmdStayUp     = "stay-up"         // needs On: keep the lens up until switched off
+	CmdMode       = "mode"            // Arg: auto, manual, down, privacy or off
+	CmdPosSave    = "position-save"   // Arg: a name. Keeps the current lens position under it
+	CmdPosGo      = "position-go"     // Arg: a name. Makes it the saved position and moves there in Manual mode
+	CmdPosDelete  = "position-delete" // Arg: a name
+	CmdHotkey     = "hotkey"          // Arg: a combination such as ctrl+opt+cmd+U, or empty for none
 )
 
 // Request is one command.
@@ -62,6 +65,14 @@ type PictureControl struct {
 	Default int32  `json:"default"`
 	Target  int32  `json:"target"`
 	Manual  bool   `json:"manual"` // set by hand, not by a look
+}
+
+// Position is a named lens position in whole degrees.
+type Position struct {
+	Name   string `json:"name"`
+	Pan    int    `json:"pan"`
+	Tilt   int    `json:"tilt"`
+	Active bool   `json:"active,omitempty"`
 }
 
 // Status describes the service and the camera. It holds no serial number
@@ -104,6 +115,12 @@ type Status struct {
 	KeepMicOn  bool `json:"keep_microphone_on"`
 	// Mode is the one choice the user makes: auto, manual, down, privacy or off.
 	Mode string `json:"mode"`
+	// Positions are the named lens positions. Active marks the one that is
+	// the saved position now.
+	Positions []Position `json:"positions,omitempty"`
+	// Away: the Mac is locked or its screen sleeps, and the lens is kept
+	// down for that reason.
+	Away bool `json:"away,omitempty"`
 	// Hotkey is the keyboard shortcut as macOS writes it, or empty.
 	Hotkey string `json:"hotkey,omitempty"`
 }

@@ -67,6 +67,11 @@ Move the lens and tune the picture
   pixyctl move left|right|up|down|center
                              move the lens 5 degrees
   pixyctl save-position      use the current lens position after every wake
+  pixyctl position list | save NAME | go NAME | delete NAME
+                             named lens positions, for example Desk and
+                             Standing. "save" keeps where the lens is now;
+                             "go" makes it the saved position and, in Manual
+                             mode, turns the lens there
   pixyctl look brighter|studio|soft|vivid|lowlight on|off
                              picture looks, done by the camera itself
   pixyctl picture            show the camera's picture controls
@@ -161,6 +166,31 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return simple(sock, ipc.Request{Cmd: ipc.CmdMove, Arg: args[1]}, "Lens moved.", out, errOut)
+	case "position":
+		verbs := map[string]string{"save": ipc.CmdPosSave, "go": ipc.CmdPosGo, "delete": ipc.CmdPosDelete}
+		if len(args) == 2 && args[1] == "list" {
+			st, code := fetch(sock, errOut)
+			if code != 0 {
+				return code
+			}
+			if len(st.Positions) == 0 {
+				fmt.Fprintln(out, "No positions yet. Place the lens in Manual mode, then: pixyctl position save NAME")
+			}
+			for _, p := range st.Positions {
+				mark := " "
+				if p.Active {
+					mark = "*"
+				}
+				fmt.Fprintf(out, "%s %-24s pan %d, tilt %d degrees\n", mark, p.Name, p.Pan, p.Tilt)
+			}
+			return 0
+		}
+		if len(args) < 3 || verbs[args[1]] == "" {
+			fmt.Fprintln(errOut, "usage: pixyctl position list | save NAME | go NAME | delete NAME")
+			return 2
+		}
+		name := strings.Join(args[2:], " ")
+		return simple(sock, ipc.Request{Cmd: verbs[args[1]], Arg: name}, "position "+args[1]+": "+name, out, errOut)
 	case "save-position":
 		return simple(sock, ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake.", out, errOut)
 	case "look":

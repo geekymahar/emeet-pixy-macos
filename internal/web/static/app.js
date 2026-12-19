@@ -36,7 +36,8 @@
   function swap(html, what) {
     var next = new DOMParser().parseFromString(html, "text/html");
     var key = focusKey(doc.activeElement);
-    var dragging = doc.activeElement && doc.activeElement.type === "range" && what.gentle;
+    var held = doc.activeElement;
+    var dragging = held && what.gentle && (held.type === "range" || (held.type === "text" && held.closest("#controls")) || held.matches("[data-quality]"));
     var nv = next.getElementById("view");
     var nc = next.getElementById("controls");
     if (!nv || !nc) { return false; }
@@ -140,6 +141,12 @@
     if (out) { out.textContent = e.target.value; }
   });
   doc.addEventListener("change", function (e) {
+    if (e.target.matches && e.target.matches("[data-quality]")) {
+      try { window.localStorage.setItem("pixy-quality", e.target.value); } catch (err) { /* private window */ }
+      var track = stream && stream.getVideoTracks()[0];
+      if (track) { track.applyConstraints(videoWant()).then(paint, function () { stop(); sync(); }); }
+      return;
+    }
     if (e.target.type === "range" && e.target.form) { e.target.form.requestSubmit(); }
   });
 
@@ -175,6 +182,20 @@
   function want(on) {
     try { window.localStorage.setItem("pixy-picture", on ? "on" : "off"); } catch (e) { /* private window */ }
   }
+  // Picture quality: what the page asks the browser for. The browser and the
+  // camera decide what is delivered; the size shown is what arrived.
+  var sizes = { "720": [1280, 720], "1080": [1920, 1080], "2160": [3840, 2160] };
+  function quality() {
+    var q = null;
+    try { q = window.localStorage.getItem("pixy-quality"); } catch (e) { /* private window */ }
+    return sizes[q] ? q : "1080";
+  }
+  function videoWant(deviceId) {
+    var z = sizes[quality()];
+    var v = { width: { ideal: z[0] }, height: { ideal: z[1] }, frameRate: { ideal: 30 } };
+    if (deviceId) { v.deviceId = { exact: deviceId }; }
+    return v;
+  }
   function why() { return part("controls").getAttribute("data-preview-why") || ""; }
 
   function stop() {
@@ -204,7 +225,7 @@
     }
     starting = true;
     paint();
-    media.getUserMedia({ video: true, audio: false }).then(function (s) {
+    media.getUserMedia({ video: videoWant(), audio: false }).then(function (s) {
       var track = s.getVideoTracks()[0];
       if (isPixy(track && track.label)) { play(s); return null; }
       // The browser picked another camera. Find the PIXY now that names are visible.
@@ -217,7 +238,7 @@
           paint();
           return null;
         }
-        return media.getUserMedia({ video: { deviceId: { exact: pixy.deviceId } }, audio: false }).then(play);
+        return media.getUserMedia({ video: videoWant(pixy.deviceId), audio: false }).then(play);
       });
     }).catch(function (e) {
       starting = false;
@@ -241,6 +262,14 @@
     if (button) {
       button.hidden = !!reason;
       button.textContent = stream || starting ? "Turn picture off" : "Turn picture on";
+    }
+    var pick = doc.querySelector("[data-quality]");
+    if (pick) { pick.hidden = false; pick.value = quality(); }
+    var size = doc.querySelector("[data-size]");
+    if (size) {
+      var got = stream && stream.getVideoTracks()[0] ? stream.getVideoTracks()[0].getSettings() : null;
+      size.hidden = !(got && got.width);
+      if (got && got.width) { size.textContent = got.width + " \u00d7 " + got.height + (got.frameRate ? ", " + Math.round(got.frameRate) + " frames a second" : ""); }
     }
     empty.hidden = !!stream;
     empty.textContent = reason || problem || (starting ? "Starting the camera\u2026" : (wanted() ? "The picture is paused." : "The picture is off."));

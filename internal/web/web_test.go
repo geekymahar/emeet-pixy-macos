@@ -731,3 +731,39 @@ func TestKeyboardShortcutGoesThroughTheServiceCheck(t *testing.T) {
 		t.Error("settings page lacks the recorder or its plain field")
 	}
 }
+
+func TestPositionsLockSettingAndQualityOnThePages(t *testing.T) {
+	c, b := signedIn(t)
+	b.mu.Lock()
+	b.status.Positions = []ipc.Position{{Name: "Desk", Pan: 10, Tilt: -20, Active: true}, {Name: "Standing", Pan: 0, Tilt: 5}}
+	b.mu.Unlock()
+	body := c.get("/").Body.String()
+	for _, want := range []string{`name="name" value="Desk" class="btn" aria-pressed="true"`, `value="Standing"`, `value="position-save"`, `data-quality`, `<option value="2160">4K</option>`, `data-size`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("status page lacks %q", want)
+		}
+	}
+	body = c.get("/settings").Body.String()
+	for _, want := range []string{`name="park_on_lock" checked`, `name="menu_bar" checked`, `value="position-delete"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("settings page lacks %q", want)
+		}
+	}
+
+	w := c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {"position-go"}, "name": {"Standing"}}, opts{})
+	got := b.done[len(b.done)-1]
+	if w.Code != http.StatusSeeOther || got.Cmd != ipc.CmdPosGo || got.Arg != "Standing" {
+		t.Fatalf("go: %d, sent %+v", w.Code, got)
+	}
+	n := len(b.done)
+	c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {"position-save"}, "name": {"<script>"}}, opts{})
+	if len(b.done) != n {
+		t.Fatal("a bad position name reached the service")
+	}
+
+	// Saving settings without the two boxes ticked switches them off.
+	c.do(http.MethodPost, "/settings", url.Values{"csrf": {c.csrf()}, "park_timeout_seconds": {"10"}}, opts{})
+	if len(b.saved) == 0 || b.saved[len(b.saved)-1].ParkOnLock || b.saved[len(b.saved)-1].MenuBar {
+		t.Fatal("unticked settings were not saved as off")
+	}
+}

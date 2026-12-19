@@ -456,6 +456,8 @@ func (s *Server) base(id, title, page string) map[string]any {
 	badge, tone, note := "Camera not connected", "quiet", "Connect the camera to see and place the picture."
 	switch {
 	case !st.DeviceConnected:
+	case st.Away && st.Parked:
+		badge, note = "Lens down: Mac locked", "The lens went down because the Mac was locked or its screen slept."
 	case st.Mode == "auto" && st.State == "active":
 		badge, tone = "AI tracking on", "live"
 		note = "The camera follows your face by itself. It does not report where the lens points, so there is no position to show and nothing to steer. Choose Manual to place the lens yourself."
@@ -701,6 +703,19 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		s.done(w, r, id, resp, text, back(r))
 		return
+	case "position-go", "position-save", "position-delete":
+		name := strings.TrimSpace(r.PostForm.Get("name"))
+		if !config.ValidPositionName(name) {
+			s.done(w, r, id, ipc.Response{Error: "Give the position a name of 1 to 24 letters, digits, spaces or hyphens."}, "", back(r))
+			return
+		}
+		text := map[string]string{
+			"position-go":     "Position " + name + " chosen. The lens goes there in Manual mode, and starts there in Automatic.",
+			"position-save":   "Position " + name + " saved.",
+			"position-delete": "Position " + name + " removed.",
+		}[do]
+		s.done(w, r, id, s.backend.Do(ipc.Request{Cmd: do, Arg: name}), text, back(r))
+		return
 	case "move-left", "move-right":
 		// The arrows follow the picture on screen. Unmirrored, the picture
 		// moves against the lens, so left and right are swapped; mirrored,
@@ -879,6 +894,8 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string)
 	c.RaiseOnMic = f.Has("raise_on_microphone")
 	c.KeepMicOn = f.Has("keep_microphone_on")
 	c.WakeFromPrivacy = f.Has("wake_from_privacy")
+	c.ParkOnLock = f.Has("park_on_lock")
+	c.MenuBar = f.Has("menu_bar")
 	var problem string
 	num := func(name string, into *int) {
 		v, err := strconv.Atoi(strings.TrimSpace(f.Get(name)))

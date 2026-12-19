@@ -300,6 +300,21 @@ Finding: the camera does not report where its tracking has moved the lens (it an
 
 Finding: the lens staying up for three minutes before this session was the "raise on microphone" setting at work: an app held the PIXY microphone (the log shows idle, then parking 10 s after the hold ended). Not a fault of the 10 second rule.
 
+## Session 14 (2026-12-19): menu bar icon, named positions, lens down on lock, picture quality
+
+| # | Test | Kind | Result |
+|---|---|---|---|
+| 117 | Named positions from the command line: save two, list, go to the first | real hardware | lens read pan 15 then pan 25 after two presses right; "go" brought it back to pan 15, tilt -20; the list marks the one in use |
+| 118 | Unknown position name, and a name with angle brackets | automated macOS | both refused with a plain message; nothing sent to the camera |
+| 119 | Menu bar icon | automated macOS | a capture of the menu bar strip shows the camera icon while the service runs and not while it is stopped |
+| 120 | Lock and unlock, with "Lens stays up" on and no camera session | real hardware, simulated notice | a posted `com.apple.screenIsLocked` notice parked the lens within 5 s; the unlock notice raised it again; both logged |
+| 121 | Lock rule: stays away from a camera session; does nothing when switched off; positions outside the operating range refused | simulated | unit tests pass |
+| 122 | Position buttons, "Save as", quality choice and the two new settings on the pages | automated macOS | present; no sideways scroll at 1600 px and 375 px |
+
+The lock test used a notice posted by a test program, not a real lock of the Mac. The menu was not opened or clicked by a test: its items call the same handlers as the command line.
+
+Picture quality is what the dashboard page asks the browser for (720p, 1080p or 4K). The page shows the size that actually arrived. No test here saw a picture, so which sizes this camera delivers to a browser is not verified.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -317,3 +332,5 @@ Finding: the lens staying up for three minutes before this session was the "rais
 11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.
 14. The keyboard shortcut pressed for real, and the two Siri shortcuts run from the Shortcuts app and by voice (session 12).
 15. The live picture, Mirror, and left and right seen in a real browser (session 13).
+16. The menu bar menu opened and used by hand; a real lock, screen sleep and unlock (session 14).
+17. Which picture sizes the browser gets from the camera at 1080p and 4K, and how smooth 4K is (session 14).

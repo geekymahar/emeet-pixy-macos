@@ -171,3 +171,23 @@ In Settings, press "Record shortcut" and then the keys you want, for example Con
 The install script offers two shortcuts for Apple's Shortcuts app: "Camera up" (the lens rises and stays up) and "Camera down". macOS opens a window for each; press "Add Shortcut". Then, once, open Shortcuts > Settings > Advanced and switch on "Allow Running Scripts". After that say "Hey Siri, camera up", or run them from the menu bar or Spotlight.
 
 Skip them with `scripts/install.sh --no-shortcuts`; add them later with `pixyctl shortcuts install`. The Mac must be signed in to iCloud, because macOS signs each shortcut before it accepts it. In a meeting, prefer the keyboard shortcut: a spoken command is heard by the other people.
+
+## Menu bar icon
+
+A small camera icon at the top of the screen shows the lens state (filled: lens up; outline: lens down, not connected or Off; crossed eye: Privacy). Its menu has the five modes, Lens stays up, your positions and Open dashboard. Switch it off under Settings, "Show the menu bar icon".
+
+## Lens positions
+
+Up to 8 named places for the lens, for example Desk and Standing.
+
+- Add one: choose Manual, place the lens with the arrows on the picture, type a name and press Save as. From the command line: `pixyctl position save NAME`.
+- Use one: press its button on the picture, pick it in the menu bar menu, or run `pixyctl position go NAME`. It becomes the saved position. In Manual mode the lens turns there at once; in Automatic it is where the lens starts before the camera's tracking takes over.
+- Remove one: Settings, "Lens positions", or `pixyctl position delete NAME`.
+
+## Lens down when the Mac is locked
+
+On by default. When you lock the Mac or its screen sleeps, the lens goes down at once and stays down until you are back, also when Lens stays up is on. An app that is using the camera is left alone. Switch it off under Settings.
+
+## Picture quality on the dashboard
+
+The choice on the picture (720p, 1080p, 4K) is what the page asks the browser for; the size that arrived is shown under the badge. It affects only the dashboard picture. Meeting apps choose their own quality. 4K uses more of the Mac's processor, and the browser may deliver less than you asked for.

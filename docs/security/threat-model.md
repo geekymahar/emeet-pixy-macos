@@ -120,3 +120,11 @@ Something that forwards the port off this Mac on purpose (an SSH tunnel, a rever
 - **Page changes without reload.** The script fetches the next page from the same origin and swaps two parts of it in. It evaluates nothing: the Content Security Policy is unchanged (no inline script, no eval), and every form still carries the form token and passes the origin check.
 - **Mirror** is a setting that flips the picture in the page with a style. It does not touch the camera. With it the left and right arrows are swapped so that they follow what is on screen.
 - **Shortcut check.** Before a combination is stored the service reads the list of macOS system shortcuts and tries a registration that it removes at once. Nothing is read from other apps beyond "taken or free".
+
+## Menu bar icon, positions and the lock rule (session 14)
+
+- The menu bar item belongs to the service process. Its items map to a fixed list of actions (the five modes, Lens stays up, a position by index, open the dashboard); there is no free text.
+- Position names are limited to 24 letters, digits, spaces, hyphens and underscores, checked in the service and again in the dashboard. Positions must lie inside the operating range, so a position cannot put the camera into its own privacy range.
+- The lock rule listens for the system's "screen locked", "screen unlocked", "screens slept" and "screens woke" notices. It reads nothing about the user or the screen. Any local process can post the lock notice; the worst result is that the lens goes down, or comes back up under the normal rules.
+- The lock rule only lowers the lens. It never raises it from Privacy mode and does not touch a camera session.
+- The quality choice lives in the browser's storage for this page and changes only what the page asks the browser for.

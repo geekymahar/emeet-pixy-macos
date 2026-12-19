@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/automation"
@@ -50,6 +51,15 @@ type Config struct {
 	// example "ctrl+opt+cmd+U". Empty: none.
 	Hotkey string `json:"hotkey"`
 
+	// Positions are named places for the lens. Choosing one makes it the
+	// saved position (OperatingPan and OperatingTilt).
+	Positions []Position `json:"positions,omitempty"`
+	// ParkOnLock lowers the lens when the Mac is locked or its screen
+	// sleeps, unless an app is using the camera.
+	ParkOnLock bool `json:"park_on_lock"`
+	// MenuBar shows the menu bar icon.
+	MenuBar bool `json:"menu_bar"`
+
 	// MirrorPreview flips the dashboard's preview like a mirror. It changes
 	// what the dashboard shows, not what the camera sends to apps.
 	MirrorPreview bool `json:"mirror_preview"`
@@ -58,6 +68,31 @@ type Config struct {
 	// Dashboard turns the local web page on. It listens on 127.0.0.1 only.
 	Dashboard     bool `json:"dashboard"`
 	DashboardPort int  `json:"dashboard_port"`
+}
+
+// Position is a named place for the lens, in whole degrees.
+type Position struct {
+	Name string `json:"name"`
+	Pan  int    `json:"pan"`
+	Tilt int    `json:"tilt"`
+}
+
+// MaxPositions is how many named positions can be kept.
+const MaxPositions = 8
+
+// ValidPositionName reports whether a name is 1 to 24 letters, digits,
+// spaces, hyphens or underscores, starting with a letter or digit.
+func ValidPositionName(name string) bool {
+	if len(name) < 1 || len(name) > 24 || name != strings.TrimSpace(name) {
+		return false
+	}
+	for i, r := range name {
+		letter := (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9')
+		if !letter && (i == 0 || (r != ' ' && r != '-' && r != '_')) {
+			return false
+		}
+	}
+	return true
 }
 
 // DefaultDashboardPort is the loopback port the dashboard listens on.
@@ -72,6 +107,8 @@ func Default() Config {
 		RestorePosition:    true,
 		TrackingOnWake:     true,
 		KeepMicOn:          true,
+		ParkOnLock:         true,
+		MenuBar:            true,
 		ParkTimeoutSeconds: 10,
 		ParkTiltDegrees:    DefaultParkTilt,
 		Dashboard:          true,
@@ -107,6 +144,14 @@ func (c Config) Validate() error {
 		return fmt.Errorf("operating_pan_degrees must be %d to %d", -PanLimit, PanLimit)
 	case c.DashboardPort < 1024 || c.DashboardPort > 65535:
 		return errors.New("dashboard_port must be 1024 to 65535")
+	}
+	if len(c.Positions) > MaxPositions {
+		return fmt.Errorf("at most %d positions can be kept", MaxPositions)
+	}
+	for _, p := range c.Positions {
+		if !ValidPositionName(p.Name) || p.Pan < -PanLimit || p.Pan > PanLimit || p.Tilt < OperatingTiltMin || p.Tilt > OperatingTiltMax {
+			return errors.New("a saved position has a bad name or lies outside the allowed range")
+		}
 	}
 	if c.Hotkey != "" {
 		if _, err := hotkey.Parse(c.Hotkey); err != nil {

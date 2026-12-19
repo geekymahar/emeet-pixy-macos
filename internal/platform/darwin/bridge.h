@@ -25,6 +25,8 @@ enum {
     PIXY_EV_WILL_SLEEP = 5,
     PIXY_EV_DID_WAKE = 6,
     PIXY_EV_HOTKEY = 7, // the user pressed the keyboard shortcut
+    PIXY_EV_AWAY = 8,   // the Mac was locked or its screen went to sleep
+    PIXY_EV_BACK = 9,   // unlocked, or the screen woke
 };
 
 // Pan and tilt in arc-seconds (3600 per degree), with the device's own limits.
@@ -78,6 +80,11 @@ int pixy_hotkey_set(int keycode, int mods);
 // Reports whether a combination is taken: 0 free, 1 a macOS system shortcut
 // that is switched on, 2 registered by another app. Registers nothing.
 int pixy_hotkey_taken(int keycode, int mods);
+// The menu bar icon. symbol is an SF Symbols name, tip the tooltip, and spec
+// the menu: one line per item, "tag<TAB>flags<TAB>title". Flags: c checked,
+// d disabled, s separator, m opens a submenu, e closes it. A NULL spec
+// removes the icon. A chosen item is reported with pixyGoMenu(tag).
+void pixy_menu_set(const char *symbol, const char *tip, const char *spec);
 // Runs the main event loop on the calling (main) thread. Does not return.
 void pixy_run_main(void);
 

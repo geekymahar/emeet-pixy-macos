@@ -170,6 +170,13 @@ kbd { font-family: var(--font-outlier); font-size: var(--text-sm); padding: var(
 .cam-badge[data-tone="ok"] { font-family: var(--font-outlier); font-weight: 500; }
 .cam-badge[data-tone="quiet"] { color: var(--color-ink-2); }
 .joy { display: grid; justify-items: center; gap: var(--space-xs); justify-self: start; }
+.cam-spots { display: grid; gap: var(--space-xs); justify-items: start; }
+.cam-save { display: flex; gap: var(--space-xs); }
+.cam-save input { width: 11rem; min-height: var(--control); padding-inline: var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); color: var(--color-ink); font: inherit; font-size: var(--text-sm); }
+.cam-save input:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.spot-line { color: var(--color-ink-2); }
+.spot-line strong { color: var(--color-ink); margin-right: var(--space-xs); }
+.spot-acts { display: flex; gap: var(--space-xs); justify-content: flex-end; }
 .cam-adjust { display: grid; gap: var(--space-sm); }
 .slider { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: var(--space-xs) var(--space-sm); align-items: center; }
 .cam-note { padding: var(--space-sm) var(--space-lg); color: var(--color-muted); font-size: var(--text-sm); max-width: none; }
@@ -180,7 +187,13 @@ kbd { font-family: var(--font-outlier); font-size: var(--text-sm); padding: var(
 .js #controls { position: absolute; inset: 0; padding: 0; display: block; pointer-events: none; }
 .js #controls > * { position: absolute; pointer-events: auto; }
 .js .cam-badge { top: var(--space-sm); left: var(--space-sm); box-shadow: 0 1px 2px var(--color-shadow), 0 4px 12px var(--color-shadow); }
+.cam-size { justify-self: start; padding: var(--space-3xs) var(--space-sm); border-radius: var(--radius-pill); background: var(--color-paper-2); color: var(--color-ink-2); font-family: var(--font-outlier); font-size: var(--text-sm); }
+.cam-pick { font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.js .cam-size { top: calc(var(--space-sm) * 2 + var(--control)); left: var(--space-sm); }
+.js .cam-quality { top: calc(var(--space-sm) * 2 + var(--control)); right: var(--space-sm); }
+.js .preview { min-height: 26rem; }
 .js .cam-tools { top: var(--space-sm); right: var(--space-sm); justify-content: flex-end; }
+.js .cam-spots { left: var(--space-sm); bottom: var(--space-sm); max-width: calc(100% - 12rem); }
 .js .joy { right: var(--space-sm); bottom: var(--space-sm); justify-items: end; }
 .js #controls .btn, .js #controls .joy-btn { background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow), 0 4px 12px var(--color-shadow); }
 .js #controls .btn:hover, .js #controls .joy-btn:hover { background: var(--color-paper-3); }

@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"runtime"
@@ -142,6 +143,8 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return ipc.Response{OK: true, Status: c.status()}
 	case ipc.CmdHotkey:
 		return c.setHotkey(req.Arg)
+	case ipc.CmdPosSave, ipc.CmdPosGo, ipc.CmdPosDelete:
+		return c.position(req.Cmd, strings.TrimSpace(req.Arg))
 	case ipc.CmdPark:
 		if !c.svc.Status().Connected {
 			return fail(darwin.ErrNotFound)
@@ -303,6 +306,167 @@ func applyHotkey(text string) error {
 		return err
 	}
 	return darwin.SetHotkey(k.Code, k.Mods)
+}
+
+// position keeps, chooses or removes a named lens position.
+func (c *control) position(cmd, name string) ipc.Response {
+	if !config.ValidPositionName(name) {
+		return ipc.Response{Error: "a position name is 1 to 24 letters, digits, spaces or hyphens"}
+	}
+	cfg := c.svc.Config()
+	at := -1
+	for i, p := range cfg.Positions {
+		if strings.EqualFold(p.Name, name) {
+			at = i
+		}
+	}
+	list := append([]config.Position(nil), cfg.Positions...) // never change the slice the service holds
+	switch cmd {
+	case ipc.CmdPosSave:
+		if st := c.svc.Status(); !st.Connected || st.Parked || st.Privacy {
+			return ipc.Response{Error: privacy.Sanitize(service.ErrLensNotUp.Error())}
+		}
+		pos, err := c.svc.LensPosition()
+		if err != nil {
+			return ipc.Response{Error: privacy.Sanitize(err.Error())}
+		}
+		p := config.Position{Name: name, Pan: int(pos.Pan / service.ArcsecPerDegree), Tilt: int(pos.Tilt / service.ArcsecPerDegree)}
+		switch {
+		case at >= 0:
+			list[at] = p
+		case len(list) >= config.MaxPositions:
+			return ipc.Response{Error: fmt.Sprintf("there are already %d positions. Remove one first.", config.MaxPositions)}
+		default:
+			list = append(list, p)
+		}
+		cfg.Positions, cfg.OperatingPan, cfg.OperatingTilt = list, p.Pan, p.Tilt
+		if err := cfg.Validate(); err != nil {
+			return ipc.Response{Error: "this position is outside the allowed range"}
+		}
+	case ipc.CmdPosGo:
+		if at < 0 {
+			return ipc.Response{Error: "there is no position called " + name}
+		}
+		cfg.OperatingPan, cfg.OperatingTilt = list[at].Pan, list[at].Tilt
+	case ipc.CmdPosDelete:
+		if at < 0 {
+			return ipc.Response{Error: "there is no position called " + name}
+		}
+		cfg.Positions = append(list[:at], list[at+1:]...)
+	}
+	c.svc.UpdateConfig(cfg)
+	resp := c.save(cfg)
+	// In Manual mode with the lens up the lens goes there now. In
+	// Automatic it is where the lens starts; tracking then takes over.
+	if cmd == ipc.CmdPosGo && resp.OK && !cfg.TrackingOnWake {
+		if err := c.svc.MoveToSaved(); err != nil && !errors.Is(err, service.ErrLensNotUp) {
+			return ipc.Response{Error: privacy.Sanitize(err.Error())}
+		}
+	}
+	return resp
+}
+
+// Menu bar item tags.
+const (
+	menuStay      = 10
+	menuDashboard = 20
+	menuPosition  = 100 // plus the position's index
+)
+
+var menuModes = []string{"auto", "manual", "down", "privacy", "off"}
+
+// menu describes the menu bar icon for the state as it is now.
+func (c *control) menu() (symbol, tip string, items []darwin.MenuItem) {
+	st := c.status()
+	names := map[string]string{"auto": "Automatic", "manual": "Manual", "down": "Lens down", "privacy": "Privacy", "off": "Off"}
+	head := "Lens up"
+	symbol = "web.camera.fill"
+	switch {
+	case !st.DeviceConnected:
+		head, symbol = "Camera not connected", "web.camera"
+	case st.Mode == "off":
+		head, symbol = "Off: nothing is sent to the camera", "web.camera"
+	case st.HardwarePrivacy:
+		head, symbol = "Privacy: lens covered, microphone muted", "eye.slash"
+	case st.Parked:
+		head, symbol = "Lens down, microphone on", "web.camera"
+	case st.Camera == "in-use" && st.Mode == "auto":
+		head = "Camera in use, AI tracking on"
+	case st.Camera == "in-use":
+		head = "Camera in use"
+	}
+	items = append(items, darwin.MenuItem{Title: head, Disabled: true}, darwin.MenuItem{Separator: true})
+	channel := st.DeviceConnected && st.ControlChannel == "ok"
+	for i, m := range menuModes {
+		can := m == "off" || (m == "down" && st.DeviceConnected) || channel
+		items = append(items, darwin.MenuItem{Tag: i + 1, Title: names[m], Checked: st.Mode == m, Disabled: !can})
+	}
+	framing := st.Mode == "auto" || st.Mode == "manual"
+	items = append(items, darwin.MenuItem{Separator: true},
+		darwin.MenuItem{Tag: menuStay, Title: "Lens stays up", Checked: st.StayUp, Disabled: !framing || !st.DeviceConnected})
+	if len(st.Positions) > 0 {
+		items = append(items, darwin.MenuItem{Title: "Position", Submenu: true})
+		for i, p := range st.Positions {
+			items = append(items, darwin.MenuItem{Tag: menuPosition + i, Title: p.Name, Checked: p.Active})
+		}
+		items = append(items, darwin.MenuItem{EndMenu: true})
+	}
+	items = append(items, darwin.MenuItem{Separator: true}, darwin.MenuItem{Tag: menuDashboard, Title: "Open dashboard"})
+	return symbol, "PIXY for macOS: " + head, items
+}
+
+// menuPicked carries out the menu item the user chose.
+func (c *control) menuPicked(tag int, log *slog.Logger) {
+	var resp ipc.Response
+	switch {
+	case tag >= 1 && tag <= len(menuModes):
+		resp = c.handle(ipc.Request{Cmd: ipc.CmdMode, Arg: menuModes[tag-1]})
+	case tag == menuStay:
+		on := !c.svc.Status().StayUp
+		resp = c.handle(ipc.Request{Cmd: ipc.CmdStayUp, On: &on})
+	case tag == menuDashboard:
+		if c.dash == nil {
+			return
+		}
+		if err := exec.Command("/usr/bin/open", c.dash.URL()).Run(); err != nil {
+			log.Warn("could not open the dashboard", "error", err.Error())
+		}
+		return
+	case tag >= menuPosition:
+		if list := c.svc.Config().Positions; tag-menuPosition < len(list) {
+			resp = c.handle(ipc.Request{Cmd: ipc.CmdPosGo, Arg: list[tag-menuPosition].Name})
+		}
+	}
+	if resp.Error != "" {
+		log.Warn("menu bar choice not carried out", "error", resp.Error)
+	}
+}
+
+// keepMenu shows, updates or removes the menu bar icon as the state and the
+// settings change.
+func (c *control) keepMenu(ctx context.Context, log *slog.Logger) {
+	var last string
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		if !c.svc.Config().MenuBar {
+			if last != "off" {
+				darwin.SetMenu("", "", nil, nil)
+				last = "off"
+			}
+		} else {
+			symbol, tip, items := c.menu()
+			if sig := fmt.Sprint(symbol, tip, items); sig != last {
+				darwin.SetMenu(symbol, tip, items, func(tag int) { c.menuPicked(tag, log) })
+				last = sig
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 // setHotkey stores a new keyboard shortcut after checking that nothing else
@@ -470,6 +634,11 @@ func (c *control) status() *ipc.Status {
 	if k, err := hotkey.Parse(cfg.Hotkey); err == nil {
 		out.Hotkey = k.Symbols()
 	}
+	for _, p := range cfg.Positions {
+		out.Positions = append(out.Positions, ipc.Position{Name: p.Name, Pan: p.Pan, Tilt: p.Tilt,
+			Active: p.Pan == cfg.OperatingPan && p.Tilt == cfg.OperatingTilt})
+	}
+	out.Away = c.svc.Away() && cfg.ParkOnLock
 	if out.Camera == "" {
 		out.Camera = "unknown"
 	}
@@ -572,6 +741,10 @@ func run() {
 			go svc.MicChanged()
 		case darwin.HotkeyPressed:
 			go ctl.hotkeyPressed(log)
+		case darwin.Away:
+			go svc.SetAway(true)
+		case darwin.Back:
+			go svc.SetAway(false)
 		case darwin.WillSleep:
 			svc.Post(automation.Event{Kind: automation.EvSleep})
 		case darwin.DidWake:
@@ -615,6 +788,8 @@ func run() {
 			log.Warn("the keyboard shortcut could not be registered", "error", err.Error())
 		}
 	}()
+
+	go ctl.keepMenu(ctx, log)
 
 	log.Info("pixyd started", "version", version)
 	go svc.Resync()

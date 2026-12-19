@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
 		t.Fatalf("mode = %v, want 0600", info.Mode().Perm())
 	}
 	got, err := LoadConfig(path)
-	if err != nil || got != want {
+	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v; want %+v", got, err, want)
 	}
 	left, _ := filepath.Glob(filepath.Join(filepath.Dir(path), ".tmp-*"))
@@ -72,7 +73,7 @@ func TestSaveLoadRoundTripAndPermissions(t *testing.T) {
 
 func TestLoadMissingFileGivesDefaults(t *testing.T) {
 	got, err := LoadConfig(filepath.Join(t.TempDir(), "none.json"))
-	if err != nil || got != Default() {
+	if err != nil || !reflect.DeepEqual(got, Default()) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
@@ -93,7 +94,7 @@ func TestLoadBadFilesFallBackToDefaults(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s: no error", name)
 		}
-		if got != Default() {
+		if !reflect.DeepEqual(got, Default()) {
 			t.Errorf("%s: did not fall back to defaults", name)
 		}
 		if err != nil && strings.Contains(err.Error(), filepath.Dir(path)) {
@@ -109,7 +110,7 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got State
-	if err := Load(path, &got); err != nil || got != want {
+	if err := Load(path, &got); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v, %v", got, err)
 	}
 }
@@ -124,5 +125,29 @@ func TestOldParkAngleIsMovedToTheNewDefault(t *testing.T) {
 	c, err := LoadConfig(path)
 	if err != nil || c.ParkTiltDegrees != DefaultParkTilt {
 		t.Fatalf("park tilt = %d, err = %v", c.ParkTiltDegrees, err)
+	}
+}
+
+func TestPositionNamesAndLimits(t *testing.T) {
+	for name, ok := range map[string]bool{"Desk": true, "Standing 2": true, "white-board": true, "": false, " Desk": false, "-x": false, "a\tb": false, "<b>": false, "1234567890123456789012345": false} {
+		if ValidPositionName(name) != ok {
+			t.Errorf("ValidPositionName(%q) = %v, want %v", name, !ok, ok)
+		}
+	}
+	c := Default()
+	c.Positions = []Position{{Name: "Desk", Pan: 10, Tilt: -20}}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	c.Positions = []Position{{Name: "Floor", Pan: 0, Tilt: -80}} // inside the camera's own privacy range
+	if c.Validate() == nil {
+		t.Error("a position below the operating range was accepted")
+	}
+	c.Positions = make([]Position, MaxPositions+1)
+	for i := range c.Positions {
+		c.Positions[i] = Position{Name: "P" + string(rune('a'+i))}
+	}
+	if c.Validate() == nil {
+		t.Error("more than the maximum number of positions was accepted")
 	}
 }

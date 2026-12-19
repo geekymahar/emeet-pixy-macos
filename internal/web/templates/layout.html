@@ -30,6 +30,16 @@
           <div id="controls" data-sig="{{.Sig}}" data-mirror="{{.C.MirrorPreview}}" data-preview-why="{{.PreviewWhy}}">
             <p class="cam-badge" data-tone="{{.BadgeTone}}" role="status">{{.Badge}}</p>
 
+            <p class="cam-size" data-size hidden></p>
+            <div class="cam-quality">
+              <label for="quality" class="visually-hidden">Picture quality on this page</label>
+              <select id="quality" class="btn cam-pick" data-quality hidden title="What this page asks the camera for. Apps choose their own quality.">
+                <option value="720">720p</option>
+                <option value="1080">1080p</option>
+                <option value="2160">4K</option>
+              </select>
+            </div>
+
             <form method="post" action="/action" class="cam-tools">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <button type="button" class="btn" data-adjust aria-pressed="false" hidden>Adjust</button>
@@ -38,6 +48,23 @@
             </form>
 
             {{if .ShowPad}}
+            <div class="cam-spots">
+              {{if .S.Positions}}
+              <form method="post" action="/action" class="cam-looks" aria-label="Go to a saved position">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="do" value="position-go">
+                {{range .S.Positions}}<button type="submit" name="name" value="{{.Name}}" class="btn" aria-pressed="{{.Active}}"{{if not $.CanNudge}} disabled{{end}}>{{.Name}}</button>
+                {{end}}
+              </form>
+              {{end}}
+              <form method="post" action="/action" class="cam-save">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                <input type="hidden" name="do" value="position-save">
+                <label for="spot-name" class="visually-hidden">Name for this lens position</label>
+                <input type="text" id="spot-name" name="name" maxlength="24" placeholder="Name, such as Desk" autocomplete="off" required{{if not .CanNudge}} disabled{{end}}>
+                <button type="submit" class="btn"{{if not .CanNudge}} disabled{{end}}>Save as</button>
+              </form>
+            </div>
             <form method="post" action="/action" class="joy" aria-label="Move the lens">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <div class="joy-pad">

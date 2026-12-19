@@ -20,6 +20,7 @@
 #import "bridge.h"
 
 extern void pixyGoEvent(int kind); // implemented in Go
+extern void pixyGoMenu(int tag);   // implemented in Go
 
 static const int kVendor = 0x328f;
 // Only 0x00c0 has been tested on hardware. The others share the protocol
@@ -588,6 +589,15 @@ void pixy_start_events(void) {
       }
       gArmed = true;
 
+      // Screen lock and screen sleep. These only say that it happened;
+      // nothing about the user or the screen's contents is read.
+      NSDistributedNotificationCenter *dc = [NSDistributedNotificationCenter defaultCenter];
+      [dc addObserverForName:@"com.apple.screenIsLocked" object:nil queue:nil usingBlock:^(NSNotification *n) { pixyGoEvent(PIXY_EV_AWAY); }];
+      [dc addObserverForName:@"com.apple.screenIsUnlocked" object:nil queue:nil usingBlock:^(NSNotification *n) { pixyGoEvent(PIXY_EV_BACK); }];
+      NSNotificationCenter *wc = [[NSWorkspace sharedWorkspace] notificationCenter];
+      [wc addObserverForName:NSWorkspaceScreensDidSleepNotification object:nil queue:nil usingBlock:^(NSNotification *n) { pixyGoEvent(PIXY_EV_AWAY); }];
+      [wc addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:nil usingBlock:^(NSNotification *n) { pixyGoEvent(PIXY_EV_BACK); }];
+
       // Sleep and wake.
       IONotificationPortRef powerPort = NULL;
       io_object_t notifier = 0;
@@ -676,11 +686,82 @@ int pixy_hotkey_set(int keycode, int mods) {
     return rc;
 }
 
+// ---------------------------------------------------------------------------
+// Menu bar icon.
+
+@interface PixyMenuTarget : NSObject
+- (void)pick:(NSMenuItem *)item;
+@end
+@implementation PixyMenuTarget
+- (void)pick:(NSMenuItem *)item {
+    pixyGoMenu((int)item.tag);
+}
+@end
+
+static NSStatusItem *g_item;
+static PixyMenuTarget *g_target;
+
+void pixy_menu_set(const char *symbol, const char *tip, const char *spec) {
+    NSString *sym = symbol ? [NSString stringWithUTF8String:symbol] : nil;
+    NSString *tipText = tip ? [NSString stringWithUTF8String:tip] : nil;
+    NSString *text = spec ? [NSString stringWithUTF8String:spec] : nil;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!text) {
+            if (g_item) [[NSStatusBar systemStatusBar] removeStatusItem:g_item];
+            g_item = nil;
+            return;
+        }
+        if (!g_target) g_target = [PixyMenuTarget new];
+        if (!g_item) g_item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
+        NSImage *img = sym ? [NSImage imageWithSystemSymbolName:sym accessibilityDescription:@"PIXY for macOS"] : nil;
+        if (img) {
+            img.template = YES;
+            g_item.button.image = img;
+            g_item.button.title = @"";
+        } else {
+            g_item.button.image = nil;
+            g_item.button.title = @"PIXY";
+        }
+        g_item.button.toolTip = tipText;
+
+        NSMenu *root = [NSMenu new];
+        root.autoenablesItems = NO;
+        NSMenu *into = root;
+        for (NSString *line in [text componentsSeparatedByString:@"\n"]) {
+            NSArray<NSString *> *f = [line componentsSeparatedByString:@"\t"];
+            if (f.count < 3) continue;
+            NSString *flags = f[1];
+            if ([flags containsString:@"s"]) {
+                [into addItem:[NSMenuItem separatorItem]];
+                continue;
+            }
+            if ([flags containsString:@"e"]) {
+                into = root;
+                continue;
+            }
+            NSMenuItem *it = [[NSMenuItem alloc] initWithTitle:f[2] action:@selector(pick:) keyEquivalent:@""];
+            it.tag = f[0].integerValue;
+            it.target = g_target;
+            it.enabled = ![flags containsString:@"d"];
+            it.state = [flags containsString:@"c"] ? NSControlStateValueOn : NSControlStateValueOff;
+            [into addItem:it];
+            if ([flags containsString:@"m"]) {
+                it.action = nil;
+                NSMenu *sub = [NSMenu new];
+                sub.autoenablesItems = NO;
+                it.submenu = sub;
+                into = sub;
+            }
+        }
+        g_item.menu = root;
+    });
+}
+
 void pixy_run_main(void) {
     @autoreleasepool {
         NSApplication *app = [NSApplication sharedApplication];
-        // No Dock icon, no menu bar, never comes to the front.
-        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        // No Dock icon and no windows; only the optional menu bar icon.
+        [app setActivationPolicy:NSApplicationActivationPolicyAccessory];
         [app run];
     }
 }
