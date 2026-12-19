@@ -439,6 +439,20 @@ Real hardware for the mode follow, the test browser with a drawn test picture fo
 
 Not tested: a real hand gesture; the meters on a real picture (the values and the words good, clean, sharp, smooth are this page's own estimates and thresholds, not checked against a reference); frame rate on a real 30 frames a second stream; Safari and Firefox.
 
+## Session 23 (2026-12-19): one Save position button
+
+Real hardware in Manual mode, through the test browser. Yogesh is the owner's own saved position; it was moved and put back (pan 10, tilt -10). Temporary position "Temp Spot" removed afterwards.
+
+| # | Check | Result |
+|---|---|---|
+| 171 | Yogesh in use, arrow right, Save position | Pass: Yogesh updated to pan 15, no name asked, message shown |
+| 172 | No saved position in use: the name field is hidden, first click on Save position shows it and focuses it, Escape hides it, second time typed name and saved | Pass: Temp Spot saved and now in use |
+| 173 | A refresh of the page while the name field was open | Pass: it stayed open |
+| 174 | Choosing a saved position now moves the lens to that position, not to the Manual-start position | Code path changed and built; the page test and the unit rule pass; not tried with a separate Manual-start position on hardware |
+| 175 | Page test (simulated): one Save position button, no Save as, hidden name when one is in use, name field when none is | Pass |
+
+Not tested: Safari and Firefox.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

@@ -219,3 +219,7 @@ In Adjust, More tab, and as `pixyctl extra list` and `pixyctl extra NAME VALUE`:
 When a hand gesture on the camera switches tracking on or off while an app uses the camera, the tool follows within a few seconds: it shows Automatic or Manual, and a switch to Manual goes to the Manual position. It does not follow while no app uses the camera, because the camera's mode reading cannot be trusted then.
 
 With the picture on, the Meters button shows lighting, noise, sharpness, frame rate and an exposure map (pure white red, pure black blue) over the picture, each with its lowest, average and highest since the last reset. They are estimated by this page from the picture it receives and from a reduced copy of it. They are not camera readings, and nothing is sent anywhere.
+
+## Saving positions
+
+In Manual mode there is one Save position button under the arrows. If a saved position is in use (its button on the picture is highlighted), pressing it updates that position to where the lens points now. If none is in use, pressing it asks for a name and saves a new position. Choose a saved position by pressing its name on the picture.

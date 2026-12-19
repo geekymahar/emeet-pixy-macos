@@ -528,7 +528,7 @@ func (c *control) position(cmd, name string) ipc.Response {
 	// In Manual mode with the lens up the lens goes there now. In
 	// Automatic it is where the lens starts; tracking then takes over.
 	if cmd == ipc.CmdPosGo && resp.OK && !cfg.TrackingOnWake {
-		if err := c.svc.MoveToSaved(); err != nil && !errors.Is(err, service.ErrLensNotUp) {
+		if err := c.svc.MoveToPosition(list[at].Pan, list[at].Tilt); err != nil && !errors.Is(err, service.ErrLensNotUp) {
 			return ipc.Response{Error: privacy.Sanitize(err.Error())}
 		}
 	}

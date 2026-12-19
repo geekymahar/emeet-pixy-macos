@@ -895,6 +895,17 @@ func (s *Service) MoveToSaved() error {
 	return s.hw.Move(target)
 }
 
+// MoveToPosition turns the lens to an exact position in degrees now.
+func (s *Service) MoveToPosition(pan, tilt int) error {
+	s.mu.Lock()
+	blocked := !s.machine.Connected() || s.machine.Parked() || s.machine.Privacy()
+	s.mu.Unlock()
+	if blocked {
+		return ErrLensNotUp
+	}
+	return s.hw.Move(Position{Pan: int32(pan) * ArcsecPerDegree, Tilt: int32(tilt) * ArcsecPerDegree})
+}
+
 // MicSettle is how long the microphone must stay in use before the lens is
 // raised for it. Short uses (a system sound check, a level meter opening)
 // should not move the lens.

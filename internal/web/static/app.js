@@ -179,6 +179,7 @@
     var body = new URLSearchParams();
     new FormData(form).forEach(function (v, k) { body.append(k, v); });
     var by = e.submitter;
+    if (form.classList.contains("cam-save")) { asking = false; }
     if (by && by.name) {
       body.delete(by.name); // a button wins over a field of the same name
       body.append(by.name, by.value);
@@ -319,7 +320,25 @@
     });
   }
 
+  // Save position with no saved position in use asks for a name first.
+  var asking = false;
+  function paintAsk() {
+    var f = doc.querySelector(".cam-save[data-ask]");
+    if (f) { f.classList.toggle("is-asking", asking); }
+  }
+  doc.addEventListener("click", function (e) {
+    var b = e.target.closest && e.target.closest(".cam-save[data-ask] button");
+    if (!b || asking) { return; }
+    e.preventDefault();
+    asking = true;
+    paintAsk();
+    var f = b.closest(".cam-save");
+    var field = f && f.querySelector("input[type=text]");
+    if (field && !field.disabled) { field.focus(); }
+  });
+
   function paint() {
+    paintAsk();
     if (!lensAt() || !lensAt().x) { placeLens(null); }
     var reason = why();
     cam.classList.toggle("is-mirrored", part("controls").getAttribute("data-mirror") === "true");
@@ -387,6 +406,7 @@
     paint();
   });
   doc.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && asking) { asking = false; paintAsk(); return; }
     if (e.key === "Escape" && !recording && cam.classList.contains("is-adjusting")) { cam.classList.remove("is-adjusting"); paint(); }
   });
   doc.addEventListener("visibilitychange", function () { sync(); poll(); });

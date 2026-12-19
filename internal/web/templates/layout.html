@@ -86,15 +86,9 @@
                 {{end}}
               </form>
               {{end}}
-              <form method="post" action="/action" class="cam-save">
-                <input type="hidden" name="csrf" value="{{.CSRF}}">
-                <input type="hidden" name="do" value="position-save">
-                <label for="spot-name" class="visually-hidden">Name for this lens position</label>
-                <input type="text" id="spot-name" name="name" maxlength="24" placeholder="Name, such as Desk" autocomplete="off" required{{if not .CanNudge}} disabled{{end}}>
-                <button type="submit" class="btn"{{if not .CanNudge}} disabled{{end}}>Save as</button>
-              </form>
             </div>
-            <form method="post" action="/action" class="joy" aria-label="Move the lens">
+            <div class="joy">
+            <form method="post" action="/action" class="joy-move" aria-label="Move the lens">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <div class="lens-map" data-pan="{{.S.PanDegrees}}" data-tilt="{{.S.TiltDegrees}}" data-pan-max="{{.PanMax}}" data-tilt-min="{{.TiltMin}}" data-tilt-max="{{.TiltMax}}" aria-hidden="true" hidden><span class="lens-dot"></span></div>
               <div class="joy-pad">
@@ -104,8 +98,16 @@
                 <button type="submit" name="do" value="move-right" class="joy-btn joy-right" aria-label="Right"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
                 <button type="submit" name="do" value="move-down" class="joy-btn joy-down" aria-label="Down"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
               </div>
-              <button type="submit" name="do" value="save-position" class="btn"{{if not .CanNudge}} disabled{{end}}>Save position</button>
             </form>
+            <form method="post" action="/action" class="cam-save"{{if not .SelectedPos}} data-ask{{end}}>
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <input type="hidden" name="do" value="position-save">
+              {{if .SelectedPos}}<input type="hidden" name="name" value="{{.SelectedPos}}">
+              {{else}}<label for="spot-name" class="visually-hidden">Name for this lens position</label>
+              <input type="text" id="spot-name" name="name" maxlength="24" placeholder="Name, such as Desk" autocomplete="off" required{{if not .CanNudge}} disabled{{end}}>
+              {{end}}<button type="submit" class="btn"{{if .SelectedPos}} title="Updates {{.SelectedPos}} to where the lens points now"{{end}}{{if not .CanNudge}} disabled{{end}}>Save position</button>
+            </form>
+            </div>
             {{end}}
 
             <div class="cam-adjust" id="adjust" aria-label="Picture settings">

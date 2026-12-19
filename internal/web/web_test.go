@@ -805,3 +805,25 @@ func TestNewCameraControlsGesturesAndAudioOnThePage(t *testing.T) {
 		t.Error("gesture switch must be disabled in Privacy mode")
 	}
 }
+
+func TestSavePositionUpdatesTheSelectedOneOrAsksForAName(t *testing.T) {
+	c, b := signedIn(t)
+	b.mu.Lock()
+	b.status.Mode = "manual"
+	b.status.Positions = []ipc.Position{{Name: "Desk", Pan: 10, Tilt: -20, Active: true}, {Name: "Standing", Pan: 0, Tilt: 5}}
+	b.mu.Unlock()
+	body := c.get("/").Body.String()
+	if strings.Count(body, ">Save position<") != 1 || strings.Contains(body, ">Save as<") {
+		t.Error("there must be exactly one Save position button and no Save as")
+	}
+	if !strings.Contains(body, `<input type="hidden" name="name" value="Desk">`) || strings.Contains(body, `id="spot-name"`) || strings.Contains(body, " data-ask") {
+		t.Error("with Desk in use, Save position must update Desk and ask for no name")
+	}
+	b.mu.Lock()
+	b.status.Positions = []ipc.Position{{Name: "Desk", Pan: 10, Tilt: -20}}
+	b.mu.Unlock()
+	body = c.get("/").Body.String()
+	if !strings.Contains(body, `id="spot-name"`) || !strings.Contains(body, " data-ask") || strings.Count(body, ">Save position<") != 1 {
+		t.Error("with no saved position in use, Save position must ask for a name")
+	}
+}

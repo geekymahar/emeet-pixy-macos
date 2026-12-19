@@ -457,6 +457,14 @@ func (s *Server) base(id, title, page string) map[string]any {
 	// "AI tracking" is the camera's own face tracking; this software only
 	// switches it on and off.
 	d["ShowPad"] = st.DeviceConnected && st.Mode == "manual"
+	// The position that Save position updates: the one in use, if any.
+	d["SelectedPos"] = ""
+	for _, p := range st.Positions {
+		if p.Active {
+			d["SelectedPos"] = p.Name
+			break
+		}
+	}
 	badge, tone, note := "Camera not connected", "quiet", "Connect the camera to see and place the picture."
 	switch {
 	case !st.DeviceConnected:
@@ -774,7 +782,7 @@ func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		text := map[string]string{
 			"position-go":     "Position " + name + " chosen. The lens goes there in Manual mode, and starts there in Automatic.",
-			"position-save":   "Position " + name + " saved.",
+			"position-save":   "Position " + name + " saved. The lens returns here after a wake.",
 			"position-delete": "Position " + name + " removed.",
 		}[do]
 		s.done(w, r, id, s.backend.Do(ipc.Request{Cmd: do, Arg: name}), text, back(r))
