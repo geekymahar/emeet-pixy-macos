@@ -122,6 +122,8 @@ type State struct {
 	PrivacyHeld      bool  `json:"privacy_held"`
 	// StayUp keeps the lens up until the user switches it off.
 	StayUp bool `json:"stay_up"`
+	// LensDown: the Lens down mode is on.
+	LensDown bool `json:"lens_down"`
 }
 
 // Dir returns the data directory, creating it with owner-only access.

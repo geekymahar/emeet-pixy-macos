@@ -244,6 +244,24 @@ Not checked on hardware or in a browser:
 - What Vivid and Low light do to the picture, and what the sliders look like in a real picture.
 - Raise on microphone use with a real meeting app.
 
+## Session 11 (2026-12-19): one Mode choice, Lens down mode
+
+Hardware tests on the installed service, driven with `pixyctl mode`. "hid" is the camera's mode read over HID (0 idle, 1 tracking, 2 privacy, 3 standby).
+
+| # | Test | Result |
+|---|---|---|
+| 93 | Lens down chosen with no stream | lens at -75, hid 3, microphone live (RMS -26.9 with the test sound, read during test 94) |
+| 94 | Lens down, then Photo Booth started the camera | service state stayed parked; `pixyctl wake` was refused with a message |
+| 95 | Same, after the last stream had run in Automatic mode, first build | hid read 1 (tracking) during the stream: the camera resumes the mode of its last stream, so it would raise the lens to look for a face. The position reading still said -75 (see test 71: the reading is the last target, not where tracking moved the lens) |
+| 96 | Same, with the fix: the service writes idle and sends the lens down again when the stream starts | written about 1 s after the stream started; hid 0 at 3 s and 8 s. In 3 of 5 runs the app's video then stopped (camera no longer in use at 14 s). Same effect as tests 62 and 83 |
+| 97 | An idle write before the stream, to avoid test 96's write | does not help: hid stayed 3, and the camera still resumed tracking when the stream started (2 of 2) |
+| 98 | Lens down to Automatic with the camera in use | lens rose to the saved position, tracking written, hid 1 |
+| 99 | Automatic to Manual mid-stream | hid 0, Photo Booth kept running |
+| 100 | Privacy, then straight to Lens down, then Off, then Automatic | hid 2 and state hardware-privacy; then privacy released, lens at -75, hid 3; then lens raised once and nothing more sent; then Automatic again. No mode left a switch of the mode before it |
+| 101 | Mode tiles in one browser | Manual and Automatic chosen from the page; exactly one tile shown as chosen each time |
+
+Not checked: whether the lens really rose during test 95 (nobody was watching; the conclusion comes from the mode reading), and the look of the pages in Safari or Firefox.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -256,5 +274,6 @@ Not checked on hardware or in a browser:
 8. Sleep and wake, unplug and replug, log out and in on hardware.
 9. What the lens sees at the parked angle of -75 degrees (needs a person to look at the picture).
 10. Why two streams stopped at an arrow press in an earlier build (test 83).
+13. Lens down after an Automatic stream: stopping the camera's own tracking needs a write during the stream, which stopped the app's video in 3 of 5 runs (test 96). No way found to make the camera forget tracking between streams (test 97).
 12. The live preview in a real browser, and the looks and sliders seen in a picture (session 10).
 11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.

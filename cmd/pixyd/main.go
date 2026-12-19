@@ -122,7 +122,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 	// Switched off, the service sends nothing to the camera. Reading and
 	// the switch itself still work.
 	switch req.Cmd {
-	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard, ipc.CmdAutomation:
+	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard, ipc.CmdAutomation, ipc.CmdMode:
 	default:
 		if !c.svc.Config().Automation {
 			return ipc.Response{Error: "PIXY control is switched off. Switch it on first."}
@@ -147,6 +147,9 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		}
 		if c.svc.Status().Privacy {
 			return ipc.Response{Error: "Hardware Privacy Mode is on and Wake does not override it. Turn it off first."}
+		}
+		if c.svc.Status().Down {
+			return ipc.Response{Error: "The Lens down mode is on. Choose Automatic or Manual to raise the lens."}
 		}
 		c.svc.Post(automation.Event{Kind: automation.EvManualWake})
 		return ipc.Response{OK: true}
@@ -260,6 +263,8 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		}
 		c.svc.SetStayUp(on)
 		return ipc.Response{OK: true}
+	case ipc.CmdMode:
+		return c.setMode(req.Arg)
 	case ipc.CmdDashboard:
 		if c.dash == nil {
 			return ipc.Response{Error: "the dashboard is turned off or its port is in use"}
@@ -280,6 +285,75 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return c.save(cfg)
 	}
 	return ipc.Response{Error: "unknown command"}
+}
+
+// modeOf names the one mode that the settings and state add up to.
+func modeOf(cfg config.Config, st service.Status) string {
+	switch {
+	case !cfg.Automation:
+		return "off"
+	case st.Privacy:
+		return "privacy"
+	case st.Down:
+		return "down"
+	case cfg.TrackingOnWake:
+		return "auto"
+	}
+	return "manual"
+}
+
+// setMode moves to one of the five modes. Each mode sets every switch it
+// depends on, so no leftover from the previous mode can contradict it.
+func (c *control) setMode(mode string) ipc.Response {
+	switch mode {
+	case "auto", "manual", "down", "privacy", "off":
+	default:
+		return ipc.Response{Error: "mode needs auto, manual, down, privacy or off"}
+	}
+	fail := func(err error) ipc.Response { return ipc.Response{Error: privacy.Sanitize(err.Error())} }
+	st := c.svc.Status()
+	if mode != "off" && !st.Connected {
+		return fail(darwin.ErrNotFound)
+	}
+	if cfg := c.svc.Config(); mode != "off" && !(cfg.Automation && cfg.SmartParking && cfg.AutoWake) {
+		cfg.Automation, cfg.SmartParking, cfg.AutoWake = true, true, true
+		c.svc.UpdateConfig(cfg)
+	}
+	switch mode {
+	case "privacy":
+		if err := c.svc.SetPrivacy(true); err != nil {
+			return fail(err)
+		}
+		c.svc.SetLensDown(false)
+	case "down":
+		if st.Privacy {
+			if err := c.svc.SetPrivacy(false); err != nil {
+				return fail(err)
+			}
+		}
+		c.svc.SetLensDown(true)
+	case "auto", "manual":
+		if st.Privacy {
+			if err := c.svc.SetPrivacy(false); err != nil {
+				return fail(err)
+			}
+		}
+		c.svc.SetLensDown(false)
+		if err := c.svc.SetTracking(mode == "auto"); err != nil {
+			return fail(err)
+		}
+	case "off":
+		if st.Privacy {
+			if err := c.svc.SetPrivacy(false); err != nil {
+				return fail(err)
+			}
+		}
+		c.svc.SetLensDown(false)
+		cfg := c.svc.Config()
+		cfg.Automation = false
+		c.svc.UpdateConfig(cfg)
+	}
+	return c.save(c.svc.Config())
 }
 
 func (c *control) picture() []ipc.PictureControl {
@@ -327,6 +401,7 @@ func (c *control) status() *ipc.Status {
 		LensHeld:           st.Hold && cfg.Automation,
 		RaiseOnMic:         cfg.RaiseOnMic,
 		KeepMicOn:          cfg.KeepMicOn,
+		Mode:               modeOf(cfg, st),
 	}
 	if out.Camera == "" {
 		out.Camera = "unknown"

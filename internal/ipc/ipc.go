@@ -40,6 +40,7 @@ const (
 	// control goes back to automatic (the looks, else the camera default).
 	CmdPictureSet = "picture-set"
 	CmdStayUp     = "stay-up" // needs On: keep the lens up until switched off
+	CmdMode       = "mode"    // Arg: auto, manual, down, privacy or off
 )
 
 // Request is one command.
@@ -100,6 +101,8 @@ type Status struct {
 	LensHeld   bool `json:"lens_held"`
 	RaiseOnMic bool `json:"raise_on_microphone"`
 	KeepMicOn  bool `json:"keep_microphone_on"`
+	// Mode is the one choice the user makes: auto, manual, down, privacy or off.
+	Mode string `json:"mode"`
 }
 
 // Response answers one request.

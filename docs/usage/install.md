@@ -120,11 +120,23 @@ Choose "EMEET PIXY" as the input in System Settings > Sound, or in the meeting a
 The lens takes about 1.5 seconds to rise. Two ways to have it up before anyone can see it:
 
 - **Raise the lens when an app uses the microphone** (Settings). When a call starts using the PIXY microphone the lens rises while your camera is still off. It parks when microphone and camera are both free. It also rises for dictation and voice modes.
-- **Stay up** (Status page, or `pixyctl stay-up on`). The lens stays up until you switch it off.
+- **Lens stays up** (Status page, under the modes, or `pixyctl stay-up on`). The lens stays up until you switch it back.
 
-## Switching PIXY control off
+## The five modes
 
-The On/Off switch at the top of the Status page (`pixyctl automation off`) keeps the service running but stops it sending anything to the camera. A parked lens is raised once, then the camera behaves as it does without this software, including its own privacy mode.
+The Status page has one Mode choice (`pixyctl mode auto|manual|down|privacy|off`). Choosing a mode ends the one before it, so the switches cannot contradict each other.
+
+| Mode | While an app uses the camera | While no app uses it | Microphone |
+|---|---|---|---|
+| Automatic | the camera follows your face | lens goes down after the delay, or stays up if you chose that | on |
+| Manual | lens holds your saved position | same as Automatic | on |
+| Lens down | lens stays pointed at the desk | lens stays pointed at the desk | on |
+| Privacy | the camera's own privacy mode: lens covered, no picture | same | muted |
+| Off | this software sends nothing; the camera follows its own rules | same | the camera decides |
+
+Lens down may still show part of the desk. If the last app used the camera in Automatic mode, the first app that starts the camera in Lens down mode can lose its video once, because the camera's own tracking has to be stopped at that moment; start the camera in that app again.
+
+The older commands (`pixyctl park`, `wake`, `privacy`, `framing`, `automation`) still work and change the same switches.
 
 ## Picture page
 

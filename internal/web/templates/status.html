@@ -3,88 +3,58 @@
 
 <section class="panel reading" data-sig="{{.Sig}}" aria-labelledby="reading-title">
   <div class="reading-now">
-    <h1 id="reading-title">Lens state</h1>
-    <p class="reading-value" data-tone="{{.Tone}}">{{.S.State}}</p>
+    <h1 id="reading-title">Right now</h1>
+    <p class="reading-value" data-tone="{{.Tone}}">{{.Headline}}</p>
     <p class="reading-note">{{.Note}}</p>
+    {{if eq .S.State "error"}}<form method="post" action="/action"><input type="hidden" name="csrf" value="{{.CSRF}}"><button type="submit" name="do" value="{{if eq .S.Mode "down"}}park{{else}}wake{{end}}" class="btn btn-primary">Try again</button></form>{{end}}
   </div>
   <dl class="facts">
-    <div><dt>Camera</dt><dd>{{if .S.DeviceConnected}}{{.Model}}<small>USB {{.S.USBID}}</small>{{else}}not connected{{end}}</dd></div>
-    <div><dt>Camera in use</dt><dd>{{.InUse}}</dd></div>
-    <div><dt>Hardware Privacy Mode</dt><dd>{{if .S.HardwarePrivacy}}on{{else}}off{{end}}</dd></div>
+    <div><dt>Mode</dt><dd>{{.ModeName}}</dd></div>
     <div><dt>Microphone</dt><dd>{{.Mic}}</dd></div>
-    <div><dt>PIXY control</dt><dd>{{if .S.Automation}}on{{else}}off{{end}}<small>{{if .S.Automation}}{{.ParkRule}}{{else}}nothing is sent to the camera{{end}}</small></dd></div>
-    <div><dt>Control channel</dt><dd>{{.S.ControlChannel}}{{if eq .S.ControlChannel "busy"}}<small>Quit EMEET STUDIO to free it.</small>{{end}}</dd></div>
+    <div><dt>An app is using the camera</dt><dd>{{.InUse}}</dd></div>
+    <div><dt>When the camera is off</dt><dd>{{if not .Framing}}does not apply in this mode{{else if .S.StayUp}}lens stays up{{else}}lens {{.ParkRule}}{{end}}</dd></div>
   </dl>
 </section>
 
-<section class="panel" aria-labelledby="controls-title">
+<section class="panel" aria-labelledby="mode-title">
   <div class="panel-head">
-    <h2 id="controls-title">Controls</h2>
-    {{if not .S.DeviceConnected}}<p>Connect the camera to use these controls.</p>{{else if not .S.Automation}}<p>PIXY control is off, so the controls below are off too.</p>{{end}}
+    <h2 id="mode-title">Mode</h2>
+    <p>{{if .S.DeviceConnected}}One choice sets everything. Choosing a mode ends the one before it.{{else}}Connect the camera to choose a mode.{{end}}</p>
   </div>
+  <form method="post" action="/action" class="modes">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    {{range .Modes}}<button type="submit" name="do" value="mode-{{.Key}}" class="mode" aria-pressed="{{.On}}"{{if not .Can}} disabled{{end}}>
+      <span class="mode-name">{{.Name}}</span>
+      <span class="mode-what">{{.What}}</span>
+      <span class="mode-mic">{{.Mic}}</span>
+    </button>
+    {{end}}
+  </form>
+  {{if eq .S.ControlChannel "busy"}}<p class="modes-note">Automatic, Manual and Privacy are not available while EMEET STUDIO is open. Quit EMEET STUDIO to free the camera’s control channel.</p>{{end}}
 
+  {{if .Framing}}
   <div class="row">
     <div>
-      <h3>PIXY control</h3>
-      <p>{{if .S.Automation}}On: the service parks and raises the lens, keeps the microphone on and applies your framing and picture choices.{{else}}Off: the service keeps running but sends nothing to the camera. The camera’s own features are in charge, including its privacy mode.{{end}}</p>
-    </div>
-    <form method="post" action="/action" class="seg-inline">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="automation-on" class="btn" aria-pressed="{{.S.Automation}}">On</button>
-      <button type="submit" name="do" value="automation-off" class="btn" aria-pressed="{{not .S.Automation}}">Off</button>
-    </form>
-  </div>
-
-  <div class="row">
-    <div>
-      <h3>Smart Parking</h3>
-      <p>Points the lens down at the desk when no app uses the camera. The microphone stays on. The lens may still see part of the desk. {{if .S.HardwarePrivacy}}<span class="why">Not available while Hardware Privacy Mode is on.</span>{{end}}</p>
-    </div>
-    <form method="post" action="/action">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="park" class="btn{{if not .S.Parked}} btn-primary{{end}}"{{if not .CanMove}} disabled{{end}}>Park</button>
-      <button type="submit" name="do" value="wake" class="btn{{if .S.Parked}} btn-primary{{end}}"{{if not .CanMove}} disabled{{end}}>Wake</button>
-    </form>
-  </div>
-
-  <div class="row">
-    <div>
-      <h3>Stay up</h3>
-      <p>Keeps the lens up while no app uses the camera. Switch it on before a meeting and nobody sees the lens rise when you turn your camera on. {{if and .S.LensHeld (not .S.StayUp)}}<span class="why">The lens is up now because an app is using the microphone.</span>{{end}}</p>
+      <h3>When no app uses the camera</h3>
+      <p>Lens down points the lens at the desk after {{.Delay}}; the microphone stays on. Lens stays up is for meetings: nobody sees the lens rise when you turn your camera on. {{if and .S.LensHeld (not .S.StayUp)}}<span class="why">The lens is up now because an app is using the microphone.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <button type="submit" name="do" value="{{if .S.StayUp}}stay-up-off{{else}}stay-up-on{{end}}" class="btn" aria-pressed="{{.S.StayUp}}"{{if not .CanStay}} disabled{{end}}>Stay up</button>
+      <button type="submit" name="do" value="stay-up-off" class="btn" aria-pressed="{{not .S.StayUp}}"{{if not .CanStay}} disabled{{end}}>Lens down</button>
+      <button type="submit" name="do" value="stay-up-on" class="btn" aria-pressed="{{.S.StayUp}}"{{if not .CanStay}} disabled{{end}}>Lens stays up</button>
     </form>
   </div>
+  {{end}}
+</section>
 
-  <div class="row">
-    <div>
-      <h3>Hardware Privacy Mode</h3>
-      <p>The camera’s own privacy mode. It covers the lens, stops the picture for every app and mutes the camera’s microphone. It stays on until you turn it off here. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Not available: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
-    </div>
-    <form method="post" action="/action">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      {{if .S.HardwarePrivacy}}
-      <button type="submit" name="do" value="privacy-off" class="btn"{{if not .CanMode}} disabled{{end}}>Turn off</button>
-      {{else}}
-      <button type="submit" name="do" value="privacy-on" class="btn"{{if not .CanMode}} disabled{{end}}>Turn on</button>
-      {{end}}
-    </form>
-  </div>
-
+<section class="panel" aria-labelledby="lens-title">
   <div class="lens">
     <div class="lens-text">
-      <h3>Lens</h3>
-      <p>{{if .S.Tracking}}Automatic: when an app uses the camera, it looks for your face and keeps it centred.{{else}}Manual: the lens stays where you put it.{{end}} Switching while an app is using the camera can interrupt that app’s video. {{if and .S.DeviceConnected (not .CanMode)}}<span class="why">Cannot switch: the control channel is {{.S.ControlChannel}}.</span>{{end}}</p>
-      <form method="post" action="/action" class="seg">
-        <input type="hidden" name="csrf" value="{{.CSRF}}">
-        <button type="submit" name="do" value="framing-auto" class="btn" aria-pressed="{{.S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Automatic</button>
-        <button type="submit" name="do" value="framing-manual" class="btn" aria-pressed="{{not .S.Tracking}}"{{if not .CanMode}} disabled{{end}}>Manual</button>
-      </form>
-      {{if .S.TrackingPaused}}<p class="note note-ok" role="status">Tracking is paused while you position the lens. It comes back when you press Save position, or 2 minutes after your last move.</p>
-      {{else if and .S.Tracking .CanNudge}}<p class="lens-hint">Using the arrows pauses tracking so the lens stays where you point it.</p>{{end}}
-      {{if and .S.DeviceConnected (not .CanNudge)}}<p class="why">{{if .S.HardwarePrivacy}}The arrows are off in Hardware Privacy Mode.{{else}}The lens is parked. Press Wake to position it.{{end}}</p>{{end}}
+      <h2 id="lens-title">Lens position</h2>
+      <p>{{if eq .S.Mode "auto"}}In Automatic mode the camera moves the lens itself while an app uses it. The saved position is where the lens starts.{{else}}The saved position is where the lens points every time it rises.{{end}}</p>
+      {{if .S.TrackingPaused}}<p class="note note-ok" role="status">Following is paused while you position the lens. It comes back when you press Save position, or 2 minutes after your last move.</p>
+      {{else if and (eq .S.Mode "auto") .CanNudge}}<p class="lens-hint">Using the arrows pauses following so the lens stays where you point it.</p>{{end}}
+      {{if and .S.DeviceConnected (not .CanNudge)}}<p class="why">{{if eq .S.Mode "off"}}The arrows are off because the mode is Off.{{else if eq .S.Mode "privacy"}}The arrows are off in Privacy mode.{{else if eq .S.Mode "down"}}The arrows are off in Lens down mode.{{else}}The lens is down. It can be positioned when it is up: open an app that uses the camera, or choose Lens stays up.{{end}}</p>{{end}}
     </div>
 
     <figure class="dials" aria-label="{{if .S.PositionKnown}}Lens points {{.PanWords}} and {{.TiltWords}}{{else}}Lens position not known{{end}}">
@@ -122,14 +92,26 @@
       <p class="joy-note">Each press turns the lens 5 degrees. The saved position is where the lens goes when it rises.</p>
     </form>
   </div>
+</section>
 
+<section class="panel" aria-labelledby="picture-title">
   <div class="row">
     <div>
-      <h3>Picture</h3>
+      <h2 id="picture-title">Picture</h2>
       <p>Live preview, looks such as Studio light, and sliders for brightness, contrast, saturation and sharpness.</p>
     </div>
     <a class="btn" href="/picture">Open Picture</a>
   </div>
+</section>
+
+<section class="panel" aria-labelledby="details-title">
+  <div class="panel-head"><h2 id="details-title">Details</h2></div>
+  <dl class="facts">
+    <div><dt>Camera</dt><dd>{{if .S.DeviceConnected}}{{.Model}}<small>USB {{.S.USBID}}</small>{{else}}not connected{{end}}</dd></div>
+    <div><dt>Control channel</dt><dd>{{.S.ControlChannel}}{{if eq .S.ControlChannel "busy"}}<small>Quit EMEET STUDIO to free it.</small>{{end}}</dd></div>
+    <div><dt>Service state</dt><dd class="code">{{.S.State}}</dd></div>
+    <div><dt>Service version</dt><dd class="code">{{.S.Version}}</dd></div>
+  </dl>
 </section>
 
 <section class="panel" aria-labelledby="trail-title">
@@ -143,7 +125,7 @@
     {{end}}
   </ol>
   {{else}}
-  <p class="empty">No changes yet. Open an app that uses the camera, or press Park.</p>
+  <p class="empty">No changes yet. Open an app that uses the camera.</p>
   {{end}}
 </section>
 {{end}}

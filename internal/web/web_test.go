@@ -36,7 +36,7 @@ func newBackend() *fakeBackend {
 	return &fakeBackend{
 		cfg: config.Default(),
 		status: ipc.Status{State: "idle", DeviceConnected: true, Model: "EMEET PIXY", USBID: "328f:00c0",
-			Camera: "idle", MicPresent: true, ControlChannel: "ok", Automation: true, SmartParking: true, ParkTimeoutSeconds: 10},
+			Camera: "idle", MicPresent: true, ControlChannel: "ok", Automation: true, SmartParking: true, ParkTimeoutSeconds: 10, Mode: "manual"},
 	}
 }
 
@@ -413,8 +413,11 @@ func TestPagesUseNoRemoteOrInlineCode(t *testing.T) {
 
 func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	c, b := signedIn(t)
+	tile := func(body, key, rest string) bool {
+		return strings.Contains(body, `value="mode-`+key+`" class="mode" `+rest)
+	}
 	body := c.get("/").Body.String()
-	for _, want := range []string{"Lens state", "idle", "EMEET PIXY", "328f:00c0", "parks after 10 seconds", "No changes yet"} {
+	for _, want := range []string{"Right now", "Lens up", "EMEET PIXY", "328f:00c0", "goes down after 10 seconds", "No changes yet"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("status page lacks %q", want)
 		}
@@ -422,30 +425,56 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	if strings.Contains(body, "disabled") {
 		t.Error("a control is disabled although everything is available")
 	}
+	if strings.Count(body, `aria-pressed="true"`) < 1 || !tile(body, "manual", `aria-pressed="true">`) || strings.Count(body, `class="mode" aria-pressed="true"`) != 1 {
+		t.Error("exactly one mode tile, Manual, must be shown as chosen")
+	}
 
 	b.mu.Lock()
 	b.status.ControlChannel = "busy"
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if strings.Count(body, "disabled") != 3 || !strings.Contains(body, "Quit EMEET STUDIO") {
-		t.Errorf("busy channel: want privacy and the two framing buttons disabled with a reason; disabled count %d", strings.Count(body, "disabled"))
+	if strings.Count(body, "disabled") != 3 || !strings.Contains(body, "Quit EMEET STUDIO") ||
+		!tile(body, "auto", `aria-pressed="false" disabled`) || !tile(body, "privacy", `aria-pressed="false" disabled`) || !tile(body, "down", `aria-pressed="false">`) {
+		t.Errorf("busy channel: want Automatic, Manual and Privacy disabled with a reason; disabled count %d", strings.Count(body, "disabled"))
 	}
 
 	b.mu.Lock()
-	b.status = ipc.Status{State: "disconnected", Camera: "unknown", ControlChannel: "unavailable"}
+	b.status = ipc.Status{State: "disconnected", Camera: "unknown", ControlChannel: "unavailable", Mode: "manual"}
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if !strings.Contains(body, "Connect the camera") || strings.Count(body, "disabled") != 12 {
-		t.Errorf("no camera: want all 12 controls disabled, got %d", strings.Count(body, "disabled"))
+	if !strings.Contains(body, "Connect the camera") || !tile(body, "down", `aria-pressed="false" disabled`) || !tile(body, "off", `aria-pressed="false">`) ||
+		!strings.Contains(body, `value="move-up" class="joy-btn joy-up" aria-label="Up" disabled`) {
+		t.Error("no camera: every mode but Off, and the arrows, must be disabled")
 	}
 
 	b.mu.Lock()
 	b.status = newBackend().status
-	b.status.State, b.status.HardwarePrivacy = "hardware-privacy", true
+	b.status.State, b.status.HardwarePrivacy, b.status.Mode = "hardware-privacy", true, "privacy"
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if !strings.Contains(body, `value="privacy-off"`) || !strings.Contains(body, "Not available while Hardware Privacy Mode is on") {
-		t.Error("privacy state not reflected in the controls")
+	if !tile(body, "privacy", `aria-pressed="true">`) || !strings.Contains(body, "<dd>muted</dd>") || !strings.Contains(body, "The arrows are off in Privacy mode") ||
+		strings.Contains(body, "stay-up-on") {
+		t.Error("privacy mode not reflected in the page")
+	}
+
+	b.mu.Lock()
+	b.status = newBackend().status
+	b.status.State, b.status.Parked, b.status.Mode = "parked", true, "down"
+	b.mu.Unlock()
+	body = c.get("/").Body.String()
+	if !tile(body, "down", `aria-pressed="true">`) || !strings.Contains(body, "also when an app starts the camera. The microphone is on.") || !strings.Contains(body, "The arrows are off in Lens down mode") {
+		t.Error("lens down mode not reflected in the page")
+	}
+}
+
+func TestModeTilesSendOneModeCommand(t *testing.T) {
+	c, b := signedIn(t)
+	for _, m := range []string{"auto", "manual", "down", "privacy", "off"} {
+		w := c.do(http.MethodPost, "/action", url.Values{"do": {"mode-" + m}, "csrf": {c.csrf()}}, opts{})
+		got := b.done[len(b.done)-1]
+		if w.Code != http.StatusSeeOther || got.Cmd != ipc.CmdMode || got.Arg != m {
+			t.Errorf("%s: %d, sent %+v", m, w.Code, got)
+		}
 	}
 }
 
@@ -474,8 +503,7 @@ func TestSignatureFollowsStatusAndEvents(t *testing.T) {
 }
 
 func settingsForm(c *client) url.Values {
-	return url.Values{"csrf": {c.csrf()}, "automation": {"on"}, "smart_parking": {"on"},
-		"park_timeout_seconds": {"30"}}
+	return url.Values{"csrf": {c.csrf()}, "park_timeout_seconds": {"30"}}
 }
 
 func TestSettingsAreValidatedAndSaved(t *testing.T) {
@@ -485,7 +513,8 @@ func TestSettingsAreValidatedAndSaved(t *testing.T) {
 		t.Fatalf("save: %d, saved %d", w.Code, len(b.saved))
 	}
 	got := b.saved[0]
-	if !got.Automation || !got.SmartParking || got.AutoWake || got.WakeFromPrivacy || got.ParkTimeoutSeconds != 30 ||
+	// The mode switches are not on this page: they keep their values.
+	if !got.Automation || !got.SmartParking || !got.AutoWake || !got.TrackingOnWake || got.WakeFromPrivacy || got.ParkTimeoutSeconds != 30 ||
 		got.ParkTiltDegrees != config.DefaultParkTilt || got.DashboardPort != config.DefaultDashboardPort {
 		t.Fatalf("saved = %+v", got)
 	}
@@ -653,16 +682,16 @@ func TestPicturePageScriptGetsJSONAndNoRedirect(t *testing.T) {
 	}
 }
 
-func TestSwitchedOffDisablesTheControlsButNotTheSwitch(t *testing.T) {
+func TestOffModeDisablesTheArrowsButNotTheModes(t *testing.T) {
 	c, b := signedIn(t)
 	b.mu.Lock()
-	b.status.Automation = false
+	b.status.Automation, b.status.Mode = false, "off"
 	b.mu.Unlock()
 	body := c.get("/").Body.String()
-	if !strings.Contains(body, "sends nothing to the camera") || strings.Count(body, "disabled") != 12 {
-		t.Errorf("off: disabled count %d", strings.Count(body, "disabled"))
+	if !strings.Contains(body, "sends nothing to the camera") || !strings.Contains(body, "The arrows are off because the mode is Off") {
+		t.Error("off mode is not explained")
 	}
-	if !strings.Contains(body, `value="automation-on" class="btn" aria-pressed="false">On`) {
-		t.Error("the On button is missing or disabled")
+	if !strings.Contains(body, `value="mode-off" class="mode" aria-pressed="true">`) || !strings.Contains(body, `value="mode-auto" class="mode" aria-pressed="false">`) {
+		t.Error("Off must be shown as chosen and the other modes must stay available")
 	}
 }

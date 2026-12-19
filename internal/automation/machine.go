@@ -83,6 +83,7 @@ const (
 	EvWake                          // system woke
 	EvSettings                      // settings changed
 	EvHold                          // Hold changed: the lens is wanted up although no app uses the camera
+	EvDown                          // Down changed: the user wants the lens down whatever the camera does
 )
 
 // TimerKind tells timers apart.
@@ -100,6 +101,7 @@ type Event struct {
 	Parked   bool
 	Privacy  bool
 	Hold     bool // with EvConnected and EvHold
+	Down     bool // with EvConnected and EvDown
 	Timer    TimerKind
 	Gen      uint64
 	Err      error
@@ -153,7 +155,10 @@ type Machine struct {
 	privacy   bool // hardware Privacy Mode held on the user's behalf
 	// hold: the lens is wanted up while no app uses the camera, because
 	// the user asked for it or because the microphone is in use.
-	hold     bool
+	hold bool
+	// down: the user chose the Lens down mode. The lens is parked and stays
+	// parked when an app starts the camera, until the user chooses another mode.
+	down     bool
 	override override
 	flight   flight
 	retries  int
@@ -179,6 +184,9 @@ func (m *Machine) Privacy() bool { return m.privacy }
 
 // Hold reports whether the lens is being kept up without a camera session.
 func (m *Machine) Hold() bool { return m.hold }
+
+// Down reports whether the Lens down mode is on.
+func (m *Machine) Down() bool { return m.down }
 
 // Camera returns the last known camera activity.
 func (m *Machine) Camera() Camera { return m.camera }
@@ -223,6 +231,7 @@ func (m *Machine) Handle(ev Event) []Action {
 		m.privacy = ev.Privacy
 		m.camera = ev.Camera
 		m.hold = ev.Hold
+		m.down = ev.Down
 		m.override = overrideNone
 		m.flight = flightNone
 		m.retries = 0
@@ -247,6 +256,8 @@ func (m *Machine) Handle(ev Event) []Action {
 			m.camera = ev.Camera // remember it for the next resync
 		case EvHold:
 			m.hold = ev.Hold
+		case EvDown:
+			m.down = ev.Down
 		}
 		return nil
 	}
@@ -272,6 +283,14 @@ func (m *Machine) Handle(ev Event) []Action {
 			return nil
 		}
 		m.hold = ev.Hold
+		m.override = overrideNone
+		return m.evaluate()
+
+	case EvDown:
+		if ev.Down == m.down {
+			return nil
+		}
+		m.down = ev.Down
 		m.override = overrideNone
 		return m.evaluate()
 
@@ -321,8 +340,8 @@ func (m *Machine) Handle(ev Event) []Action {
 		return m.start(flightPark)
 
 	case EvManualWake:
-		if m.privacy || m.flight != flightNone {
-			return nil // never leave hardware Privacy Mode through a wake
+		if m.privacy || m.down || m.flight != flightNone {
+			return nil // never leave hardware Privacy Mode or the Lens down mode through a wake
 		}
 		m.override = overrideNone
 		if m.camera != CameraInUse {
@@ -371,6 +390,15 @@ func (m *Machine) evaluate() []Action {
 		}
 		m.privacy = false
 		out = append(out, Action{Kind: ActSetPrivacy, On: false})
+	}
+
+	if m.down && m.settings.Automation {
+		if !m.parked {
+			return append(out, m.start(flightPark)...)
+		}
+		m.state = Parked
+		m.gen++
+		return out
 	}
 
 	switch m.camera {

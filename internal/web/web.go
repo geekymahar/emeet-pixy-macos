@@ -511,12 +511,43 @@ var stateNotes = map[string]string{
 	"hardware-privacy": "Hardware Privacy Mode is on. Automation does not change it.",
 	"manual-override":  "You moved the lens yourself. Automation resumes when camera use changes.",
 	"suspended":        "The Mac is asleep or waking up.",
-	"error":            "A command failed several times. Press Park or Wake to try again.",
+	"error":            "A lens command failed several times. Press Try again.",
 }
 
 var stateTones = map[string]string{
 	"disconnected": "quiet", "unknown": "warn", "suspended": "quiet",
 	"hardware-privacy": "warn", "manual-override": "warn", "error": "bad",
+}
+
+// stateTitles say the lens state in plain words.
+var stateTitles = map[string]string{
+	"disconnected": "No camera", "unknown": "Not sure", "idle": "Lens up", "parking-pending": "Lens up",
+	"parking": "Lens going down", "parked": "Lens down", "waking": "Lens rising", "active": "Camera in use",
+	"hardware-privacy": "Privacy", "manual-override": "Moved by hand", "suspended": "Asleep", "error": "Something failed",
+}
+
+// modeView is one tile of the mode choice.
+type modeView struct {
+	Key, Name, What, Mic string
+	On, Can              bool
+}
+
+var modeNames = map[string]string{"auto": "Automatic", "manual": "Manual", "down": "Lens down", "privacy": "Privacy", "off": "Off"}
+
+func modeViews(st *ipc.Status) []modeView {
+	channel := st.DeviceConnected && st.ControlChannel == "ok"
+	list := []modeView{
+		{Key: "auto", What: "Follows your face while an app uses the camera.", Mic: "Microphone on", Can: channel},
+		{Key: "manual", What: "Holds your saved position while an app uses the camera.", Mic: "Microphone on", Can: channel},
+		{Key: "down", What: "Lens points at the desk and stays there, also when an app starts the camera.", Mic: "Microphone on", Can: st.DeviceConnected},
+		{Key: "privacy", What: "The camera’s own privacy mode. Lens covered, no picture for any app.", Mic: "Microphone muted", Can: channel},
+		{Key: "off", What: "This software sends nothing. The camera follows its own rules.", Mic: "Microphone: the camera decides", Can: true},
+	}
+	for i := range list {
+		list[i].Name = modeNames[list[i].Key]
+		list[i].On = list[i].Key == st.Mode
+	}
+	return list
 }
 
 type eventView struct{ ISO, Clock, From, To string }
@@ -529,14 +560,28 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	d["S"] = st
 	d["Note"] = stateNotes[st.State]
 	d["Tone"] = stateTones[st.State]
+	d["Headline"] = stateTitles[st.State]
+	d["Modes"] = modeViews(st)
+	d["ModeName"] = modeNames[st.Mode]
+	d["Framing"] = st.Mode == "auto" || st.Mode == "manual"
 	switch {
-	case !st.Automation:
-		d["Note"] = "PIXY control is switched off. The service is running but sends nothing to the camera, so the camera behaves as it does without it."
-		d["Tone"] = "warn"
+	case !st.DeviceConnected:
+	case st.Mode == "off":
+		d["Headline"] = "Off"
+		d["Note"] = "This software is running but sends nothing to the camera, so the camera behaves as it does without it, including its own privacy mode."
+		d["Tone"] = "quiet"
+	case st.Mode == "privacy":
+		d["Note"] = "The lens is covered, apps get no picture and the camera’s microphone is muted."
+	case st.Mode == "down" && st.State == "parked":
+		d["Note"] = "The lens points at the desk and stays there, also when an app starts the camera. The microphone is on. The lens may still see part of the desk."
+	case st.Mode == "auto" && st.State == "active":
+		d["Note"] = "An app is using the camera, and the camera follows your face."
+	case st.Mode == "manual" && st.State == "active":
+		d["Note"] = "An app is using the camera. The lens holds your saved position."
 	case st.StayUp && st.LensHeld && st.State == "idle":
-		d["Note"] = "Stay up is on: the lens stays up until you switch it off."
+		d["Note"] = "No app uses the camera. The lens stays up because you chose that below."
 	case st.LensHeld && st.State == "idle":
-		d["Note"] = "An app is using the microphone, so the lens is up and ready. It parks when the microphone is free."
+		d["Note"] = "An app is using the microphone, so the lens is up and ready. It goes down when the microphone is free."
 	}
 	d["Model"] = st.Model
 	if st.Model == "" {
@@ -553,21 +598,28 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 			mic = "available, in use"
 		}
 	}
+	if st.Mode == "privacy" && st.MicPresent {
+		mic = "muted"
+	}
 	d["Mic"] = mic
-	rule := "parking is off"
+	rule := "stays up"
 	switch {
 	case st.SmartParking && st.ParkTimeoutSeconds == config.NeverPark:
-		rule = "never parks by itself"
+		rule = "never goes down by itself"
 	case st.SmartParking && st.ParkTimeoutSeconds == 0:
-		rule = "parks at once when unused"
+		rule = "goes down at once"
 	case st.SmartParking:
-		rule = "parks after " + delayLabel(st.ParkTimeoutSeconds)
+		rule = "goes down after " + delayLabel(st.ParkTimeoutSeconds)
 	}
 	d["ParkRule"] = rule
+	d["Delay"] = "the delay set in Settings"
+	if st.ParkTimeoutSeconds > 0 {
+		d["Delay"] = delayLabel(st.ParkTimeoutSeconds)
+	}
 	on := st.Automation
 	d["CanMove"] = on && st.DeviceConnected && !st.HardwarePrivacy
 	d["CanMode"] = on && st.DeviceConnected && st.ControlChannel == "ok"
-	d["CanNudge"] = on && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy
+	d["CanNudge"] = on && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy && st.Mode != "down"
 	d["CanStay"] = on && st.DeviceConnected
 	// The drawings: pan turns the top view clockwise for positive values,
 	// tilt turns the side view upwards for positive values.
@@ -585,6 +637,11 @@ var actions = map[string]struct {
 	req  ipc.Request
 	done string
 }{
+	"mode-auto":      {ipc.Request{Cmd: ipc.CmdMode, Arg: "auto"}, "Automatic mode. The camera follows your face when an app uses it."},
+	"mode-manual":    {ipc.Request{Cmd: ipc.CmdMode, Arg: "manual"}, "Manual mode. The lens holds your saved position."},
+	"mode-down":      {ipc.Request{Cmd: ipc.CmdMode, Arg: "down"}, "Lens down. It stays down until you choose another mode. The microphone stays on."},
+	"mode-privacy":   {ipc.Request{Cmd: ipc.CmdMode, Arg: "privacy"}, "Privacy mode. The lens is covered and the camera’s microphone is muted. This can take a few seconds."},
+	"mode-off":       {ipc.Request{Cmd: ipc.CmdMode, Arg: "off"}, "Off. Nothing is sent to the camera until you choose another mode."},
 	"park":           {ipc.Request{Cmd: ipc.CmdPark}, "Parking the lens."},
 	"wake":           {ipc.Request{Cmd: ipc.CmdWake}, "Raising the lens."},
 	"privacy-on":     {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(true)}, "Turning Hardware Privacy Mode on. This can take a few seconds."},
@@ -799,12 +856,10 @@ func (s *Server) settingsPage(w http.ResponseWriter, id string, c config.Config,
 func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string) {
 	f := r.PostForm
 	c := s.backend.Config() // keeps what the form does not show (the dashboard port)
-	c.Automation = f.Has("automation")
-	c.SmartParking = f.Has("smart_parking")
-	c.AutoWake = f.Has("auto_wake")
+	// The mode (off, tracking, parking and waking) is chosen on the Status
+	// page only, so that the two pages cannot contradict each other.
 	c.RaiseOnMic = f.Has("raise_on_microphone")
 	c.KeepMicOn = f.Has("keep_microphone_on")
-	c.TrackingOnWake = f.Has("tracking_on_wake")
 	c.WakeFromPrivacy = f.Has("wake_from_privacy")
 	var problem string
 	num := func(name string, into *int) {

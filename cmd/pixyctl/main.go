@@ -39,6 +39,11 @@ Usage:
   pixyctl picture set NAME VALUE|auto
                              set brightness, contrast, saturation, sharpness
                              or backlight by hand; "auto" hands it back
+  pixyctl mode auto|manual|down|privacy|off
+                             the one choice: follow your face, hold your saved
+                             position, keep the lens down (microphone on),
+                             the camera's privacy mode (microphone muted), or
+                             send nothing to the camera
   pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
   pixyctl automation on|off  the master switch. Off: the service keeps running
                              but sends nothing to the camera
@@ -170,6 +175,12 @@ func run(args []string, out, errOut io.Writer) int {
 			fmt.Fprintf(out, "%-11s now %4d   wanted %4d (%s)   range %d to %d   default %d\n", p.Name, p.Current, p.Target, by, p.Min, p.Max, p.Default)
 		}
 		return 0
+	case "mode":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "usage: pixyctl mode auto|manual|down|privacy|off")
+			return 2
+		}
+		return simple(sock, ipc.Request{Cmd: ipc.CmdMode, Arg: args[1]}, "mode: "+args[1], out, errOut)
 	case "privacy", "tracking", "automation", "stay-up":
 		on, ok := onOff()
 		if !ok {
@@ -284,6 +295,9 @@ func printStatus(out io.Writer, st *ipc.Status) {
 		}
 	}
 	row("Microphone", mic)
+	if name := map[string]string{"auto": "automatic (follows your face)", "manual": "manual (holds your saved position)", "down": "lens down (microphone on)", "privacy": "privacy (microphone muted)", "off": "off"}[st.Mode]; name != "" {
+		row("Mode", name)
+	}
 	if st.Automation {
 		row("PIXY control", "on")
 	} else {

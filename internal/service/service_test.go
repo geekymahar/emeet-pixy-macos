@@ -414,6 +414,18 @@ func TestSetPrivacyFailsWhenControlChannelIsBusy(t *testing.T) {
 	}
 }
 
+func (f *fakeCamera) setMode(m uint8) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.mode = m
+}
+
+func (f *fakeCamera) modeNow() uint8 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.mode
+}
+
 func modeSets(cam *fakeCamera) []uint8 {
 	cam.mu.Lock()
 	defer cam.mu.Unlock()
@@ -929,5 +941,41 @@ func TestGuardLeavesPrivacyTheUserChose(t *testing.T) {
 	s.GuardMic()
 	if got := modeSets(cam); len(got) != 0 {
 		t.Fatalf("guard ended a Privacy Mode the user chose: %v", got)
+	}
+}
+
+func TestLensDownStopsTrackingParksAndIsRemembered(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeTracking}
+	s, store := start(t, cam, quickConfig(), config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+
+	s.SetLensDown(true)
+	waitState(t, s, automation.Parked)
+	if got := modeSets(cam); len(got) == 0 || got[0] != ModeIdle {
+		t.Fatalf("mode writes %v; tracking must be stopped before the lens goes down", got)
+	}
+	if !store.get().LensDown || !s.Status().Down {
+		t.Fatal("lens down not remembered")
+	}
+	// The stream ends and another starts: the lens stays down.
+	cam.setInUse(false)
+	s.CameraChanged()
+	cam.setInUse(true)
+	s.CameraChanged()
+	cam.setMode(ModeTracking) // the camera resumes tracking by itself when a stream starts
+	s.CameraChanged()
+	time.Sleep(200 * time.Millisecond)
+	if st := s.Status(); st.State != automation.Parked || !st.Parked {
+		t.Fatalf("the lens left the mode: %+v", st)
+	}
+	if got := modeSets(cam); got[len(got)-1] != ModeIdle || cam.modeNow() != ModeIdle {
+		t.Fatalf("mode writes %v; tracking that the camera resumed must be stopped", got)
+	}
+
+	s.SetLensDown(false)
+	waitState(t, s, automation.Active)
+	if store.get().LensDown {
+		t.Fatal("lens down still stored")
 	}
 }

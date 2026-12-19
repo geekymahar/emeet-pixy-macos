@@ -508,3 +508,42 @@ func TestInvariantsUnderRandomEvents(t *testing.T) {
 		}
 	}
 }
+
+func TestLensDownStaysDownWhenTheCameraStarts(t *testing.T) {
+	m := New(Settings{Automation: true, SmartParking: true, AutoWake: true, ParkDelay: time.Second})
+	m.Handle(Event{Kind: EvConnected, Camera: CameraInUse})
+	if m.State() != Active {
+		t.Fatalf("state %v", m.State())
+	}
+	acts := m.Handle(Event{Kind: EvDown, Down: true})
+	if len(acts) != 1 || acts[0].Kind != ActPark {
+		t.Fatalf("lens down during a stream: %+v", acts)
+	}
+	m.Handle(Event{Kind: EvCommandDone, Gen: acts[0].Gen})
+	if m.State() != Parked {
+		t.Fatalf("state %v, want parked", m.State())
+	}
+	for _, c := range []Camera{CameraIdle, CameraInUse} {
+		if acts := m.Handle(Event{Kind: EvCamera, Camera: c}); len(acts) != 0 || m.State() != Parked {
+			t.Fatalf("camera %v moved the lens: %+v, state %v", c, acts, m.State())
+		}
+	}
+	if acts := m.Handle(Event{Kind: EvManualWake}); len(acts) != 0 {
+		t.Fatalf("wake left the mode: %+v", acts)
+	}
+	if acts := m.Handle(Event{Kind: EvHold, Hold: true}); len(acts) != 0 {
+		t.Fatalf("microphone use raised the lens: %+v", acts)
+	}
+	acts = m.Handle(Event{Kind: EvDown, Down: false})
+	if len(acts) != 1 || acts[0].Kind != ActWake {
+		t.Fatalf("leaving the mode with the camera in use: %+v", acts)
+	}
+}
+
+func TestLensDownIsRememberedAcrossAReconnect(t *testing.T) {
+	m := New(Settings{Automation: true, SmartParking: true, AutoWake: true, ParkDelay: time.Second})
+	acts := m.Handle(Event{Kind: EvConnected, Camera: CameraInUse, Down: true})
+	if len(acts) != 1 || acts[0].Kind != ActPark {
+		t.Fatalf("connected with the mode on: %+v", acts)
+	}
+}

@@ -89,6 +89,7 @@ Loopback only, random session token handed over by `pixyctl dashboard`, Host and
 | 4 macOS integration | LaunchAgent, login start, sleep and wake, replug, install and uninstall | Runs without browser or EMEET STUDIO | done except three manual checks: LaunchAgent, log file, `pixyctl service`, install and uninstall tested on hardware (verification, session 6). Sleep and wake, replug, and log out and in are not yet run on hardware |
 | 4a Framing and picture | Automatic and manual framing, lens position buttons, picture looks through the camera's own controls | Values read back on hardware | done (verification, session 7); what the picture looks like is unseen |
 | 4b Daily-use controls | Off switch, microphone guard, raise on microphone use, Stay up, startup position on every wake, Picture page with live preview and sliders, lasting sign-in | Tests in the service and web packages; hardware session 10 | done; live preview not seen in a browser |
+| 4c One mode, light dashboard | One Mode choice (Automatic, Manual, Lens down, Privacy, Off) in the service, CLI and dashboard; light theme; Settings page without the mode switches | Machine, service and web tests; hardware session 11 | done; one known limit (Still open 13) |
 | 5 Quality and security | Hardware acceptance, benchmarks, privacy and history scans | No critical issue open | not started |
 | 6 Release preparation | Binaries, checksums, docs, release notes | Release candidate ready | not started |
 | 7 Publication | Final audit, owner approval, publish | Owner says yes | not started |

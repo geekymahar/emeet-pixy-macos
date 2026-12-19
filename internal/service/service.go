@@ -78,6 +78,10 @@ type Service struct {
 	events chan automation.Event
 	wg     sync.WaitGroup
 
+	// modeMu makes "read the pause and the camera's mode, then write a
+	// mode" one step, so a pause and the start-of-stream check cannot
+	// interleave and undo each other.
+	modeMu   sync.Mutex
 	mu       sync.Mutex // guards the fields below
 	machine  *automation.Machine
 	cfg      config.Config
@@ -127,13 +131,14 @@ type Status struct {
 	Privacy   bool
 	Hold      bool // lens kept up without a camera session
 	StayUp    bool // the user asked for that
+	Down      bool // the Lens down mode is on
 }
 
 // Status returns the current snapshot.
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return Status{Connected: s.machine.Connected(), State: s.machine.State(), Camera: s.machine.Camera(), Parked: s.machine.Parked(), Privacy: s.machine.Privacy(), Hold: s.machine.Hold(), StayUp: s.state.StayUp}
+	return Status{Connected: s.machine.Connected(), State: s.machine.State(), Camera: s.machine.Camera(), Parked: s.machine.Parked(), Privacy: s.machine.Privacy(), Hold: s.machine.Hold(), StayUp: s.state.StayUp, Down: s.state.LensDown}
 }
 
 // Run processes events until ctx ends, then waits for running commands.
@@ -297,6 +302,8 @@ func (s *Service) wake() error {
 // tests 27 and 30).
 func (s *Service) applyTracking(force bool) {
 	s.waitModeQuiet()
+	s.modeMu.Lock()
+	defer s.modeMu.Unlock()
 	s.mu.Lock()
 	mode := ModeIdle
 	if s.cfg.TrackingOnWake {
@@ -305,7 +312,13 @@ func (s *Service) applyTracking(force bool) {
 	skip := s.machine.Privacy() || s.machine.Parked() // never leave Privacy Mode as a side effect
 	skip = skip || !s.cfg.Automation                  // switched off: send nothing
 	paused := s.previewPaused
+	down := s.state.LensDown && s.cfg.Automation && !s.machine.Privacy()
+	parkTilt := int32(s.cfg.ParkTiltDegrees) * ArcsecPerDegree
 	s.mu.Unlock()
+	if down {
+		s.keepDown(parkTilt)
+		return
+	}
 	if skip {
 		return
 	}
@@ -328,6 +341,32 @@ func (s *Service) applyTracking(force bool) {
 		return
 	}
 	s.log.Info("framing mode written", "tracking", mode == ModeTracking, "on_request", force)
+}
+
+// keepDown is the Lens down mode's answer to a stream that starts. The
+// camera resumes the mode of its last stream, and if that was tracking it
+// raises the lens to look for a face (docs/hardware/verification.md, test
+// 95). Tracking is switched off and the lens is sent down again.
+func (s *Service) keepDown(parkTilt int32) {
+	if inUse, known := s.hw.CameraInUse(); !known || !inUse {
+		return
+	}
+	if cur, err := s.hw.Mode(); err != nil || cur != ModeTracking {
+		return
+	}
+	if err := s.hw.SetMode(ModeIdle); err != nil {
+		s.log.Warn("could not stop tracking in lens down mode", "error", err.Error())
+		return
+	}
+	pos, err := s.hw.Position()
+	if err == nil {
+		err = s.hw.Move(Position{Pan: pos.Pan, Tilt: parkTilt})
+	}
+	if err != nil {
+		s.log.Warn("could not lower the lens again", "error", err.Error())
+		return
+	}
+	s.log.Info("an app started the camera in lens down mode; tracking stopped and the lens sent down again")
 }
 
 // PictureReading is one picture control with the value the current look asks for.
@@ -414,6 +453,8 @@ func (s *Service) Nudge(panSteps, tiltSteps int) error {
 // It only acts when tracking is really running: the preference is on, an app
 // is streaming and the camera reports tracking.
 func (s *Service) pauseTrackingForPreview() {
+	s.modeMu.Lock()
+	defer s.modeMu.Unlock()
 	s.mu.Lock()
 	want, paused := s.cfg.TrackingOnWake, s.previewPaused
 	s.mu.Unlock()
@@ -622,7 +663,7 @@ func (s *Service) Resync() {
 	if err := s.ApplyPicture(); err != nil {
 		s.log.Warn("could not apply picture settings", "error", err.Error())
 	}
-	s.Post(automation.Event{Kind: automation.EvConnected, Camera: s.cameraState(), Parked: parked, Privacy: held, Hold: s.wantHold()})
+	s.Post(automation.Event{Kind: automation.EvConnected, Camera: s.cameraState(), Parked: parked, Privacy: held, Hold: s.wantHold(), Down: s.lensDown()})
 }
 
 // CameraChanged re-reads camera activity after a macOS notification.
@@ -694,6 +735,12 @@ func (s *Service) GuardMic() {
 	s.log.Info("the camera had entered its privacy mode by itself; released so the microphone stays live")
 }
 
+func (s *Service) lensDown() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.state.LensDown
+}
+
 // wantHold reports whether the lens should be up although no app uses the
 // camera: the user asked for it, or the microphone is in use and the user
 // chose to have the lens ready then.
@@ -728,6 +775,30 @@ func (s *Service) micSettle() time.Duration {
 		return s.timing.WakeSettle
 	}
 	return MicSettle
+}
+
+// SetLensDown switches the Lens down mode: the lens is parked and stays
+// parked when an app starts the camera. The choice survives restarts.
+func (s *Service) SetLensDown(on bool) {
+	s.mu.Lock()
+	changed := s.state.LensDown != on
+	s.state.LensDown = on
+	st := s.state
+	s.mu.Unlock()
+	if !changed {
+		return
+	}
+	s.persist(st)
+	if on {
+		s.dropPreview()
+		// Tracking would raise the lens again, so it is switched off first.
+		if cur, err := s.hw.Mode(); err == nil && cur == ModeTracking {
+			if err := s.hw.SetMode(ModeIdle); err != nil {
+				s.log.Warn("could not stop tracking before lowering the lens", "error", err.Error())
+			}
+		}
+	}
+	s.Post(automation.Event{Kind: automation.EvDown, Down: on})
 }
 
 // SetStayUp keeps the lens up until it is switched off again, and remembers
