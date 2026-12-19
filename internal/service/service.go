@@ -546,6 +546,37 @@ func (s *Service) SetTracking(on bool) error {
 	return nil
 }
 
+// SetManual is the Manual mode: tracking off and the lens at the saved
+// position. A parked lens goes there when it next rises.
+func (s *Service) SetManual() error {
+	if _, err := s.hw.Mode(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	s.cfg.TrackingOnWake = false
+	later := s.machine.Parked() || s.machine.Privacy()
+	if later {
+		s.trackingPending = true
+	}
+	target := Position{Pan: int32(s.cfg.OperatingPan) * ArcsecPerDegree, Tilt: int32(s.cfg.OperatingTilt) * ArcsecPerDegree}
+	s.mu.Unlock()
+	if later {
+		return nil
+	}
+	s.spawn(func() {
+		s.applyTracking(true) // first, or tracking would pull the lens back
+		if pos, err := s.hw.Position(); err == nil && pos == target {
+			return
+		}
+		if err := s.hw.Move(target); err != nil {
+			s.log.Warn("could not move to the saved position", "error", err.Error())
+			return
+		}
+		s.log.Info("manual mode: lens moved to the saved position")
+	})
+	return nil
+}
+
 // SetPrivacy asks for hardware Privacy Mode on or off. It fails up front
 // when the control channel is not usable, so the user is not told the lens
 // is private when the camera never got the command.

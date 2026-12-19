@@ -50,6 +50,10 @@ type Config struct {
 	// example "ctrl+opt+cmd+U". Empty: none.
 	Hotkey string `json:"hotkey"`
 
+	// MirrorPreview flips the dashboard's preview like a mirror. It changes
+	// what the dashboard shows, not what the camera sends to apps.
+	MirrorPreview bool `json:"mirror_preview"`
+
 	Picture picture.Look `json:"picture"`
 	// Dashboard turns the local web page on. It listens on 127.0.0.1 only.
 	Dashboard     bool `json:"dashboard"`

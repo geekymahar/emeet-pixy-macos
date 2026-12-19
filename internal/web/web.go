@@ -4,11 +4,9 @@
 //   - It listens on 127.0.0.1 only.
 //   - Every request must carry a Host header naming this loopback address
 //     and port. That stops DNS rebinding.
-//   - Pages need a session cookie. A session starts from a one-time link
-//     that only the owner can get, through the owner-only control socket
-//     (pixyctl dashboard). Other users of the Mac cannot sign in. A browser
-//     that signed in stays signed in for a year, across service restarts:
-//     only a hash of its cookie is kept, in an owner-only file.
+//   - It answers only requests whose peer is a loopback address.
+//   - There is no sign-in. A browser gets a session cookie at its first
+//     page; the cookie only carries the form token and the last message.
 //   - Anything that changes the camera or the settings is a POST with a
 //     same-origin Origin header and a CSRF token. GET never changes them.
 //   - The command set is fixed. There is no raw device access.
@@ -164,7 +162,7 @@ func New(backend Backend, port int, sessionFile string) (*Server, error) {
 		sessionFile: sessionFile,
 	}
 	s.loadSessions()
-	for _, name := range []string{"status", "picture", "settings"} {
+	for _, name := range []string{"status", "settings"} {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -330,8 +328,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	// The Picture page may ask the browser for the camera to show a live
-	// preview. Nothing else is allowed, and no other site can embed us.
+	// The page may ask the browser for the camera to show the live
+	// picture. Nothing else is allowed, and no other site can embed us.
 	h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), display-capture=()")
 	h.Set("Cache-Control", "no-store")
 
@@ -369,7 +367,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// There is no sign-in. A browser on this Mac gets a session at its
 	// first page, which only carries the form token and the last message.
 	id := s.sessionID(r)
-	if id == "" && !post && (path == "/" || path == "/picture" || path == "/settings") {
+	if id == "" && !post && (path == "/" || path == "/settings") {
 		fresh, err := s.newSession()
 		if err != nil {
 			http.Error(w, "Could not start a session.", http.StatusInternalServerError)
@@ -404,8 +402,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "/status.json" && !post:
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]string{"sig": s.signature()})
-	case path == "/picture" && !post:
-		s.picturePage(w, id)
+	case path == "/picture" && !post: // the Picture page moved into every page
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	case path == "/hotkey" && post:
+		s.setHotkey(w, r, id)
 	case path == "/picture" && post:
 		s.pictureSet(w, r, id)
 	case path == "/settings" && !post:
@@ -414,7 +414,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.saveSettings(w, r, id)
 	case path == "/action" && post:
 		s.action(w, r, id)
-	case path == "/" || path == "/settings" || path == "/picture" || path == "/status.json" || path == "/action":
+	case path == "/" || path == "/settings" || path == "/picture" || path == "/status.json" || path == "/action" || path == "/hotkey":
 		w.Header().Set("Allow", map[bool]string{true: "GET", false: "POST"}[post])
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 	default:
@@ -430,12 +430,36 @@ func (s *Server) render(w http.ResponseWriter, page string, data map[string]any)
 	}
 }
 
+// base is what every page needs: the form token, the last message, and the
+// camera panel that stays on screen beside the page.
 func (s *Server) base(id, title, page string) map[string]any {
 	flash, bad := s.takeFlash(id)
-	return map[string]any{
+	st := s.backend.Status()
+	c := s.backend.Config()
+	d := map[string]any{
 		"Title": title, "Page": page,
 		"CSRF": s.csrf(id), "Flash": flash, "FlashBad": bad,
+		"S": st, "C": c, "Sig": s.signature(),
+		"Controls": s.pictureViews(), "Looks": lookViews(st),
+		"CanPicture": st.Automation && st.DeviceConnected,
+		"CanNudge":   st.Automation && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy && st.Mode == "manual",
+		"SavedPan":   panWords(c.OperatingPan), "SavedTilt": tiltWords(c.OperatingTilt),
+		// The drawings: pan turns the top view clockwise for positive
+		// values, tilt turns the side view upwards for positive values.
+		"PanRot": st.PanDegrees, "TiltRot": -st.TiltDegrees,
+		"PanWords": panWords(st.PanDegrees), "TiltWords": tiltWords(st.TiltDegrees),
 	}
+	// The live picture starts a camera stream. In these modes a stream
+	// would work against the mode, so the page does not start one.
+	switch {
+	case !st.DeviceConnected:
+		d["PreviewWhy"] = "The camera is not connected."
+	case st.Mode == "privacy":
+		d["PreviewWhy"] = "No picture in Privacy mode. Starting the camera would end it."
+	case st.Mode == "down":
+		d["PreviewWhy"] = "No picture in Lens down mode. Starting the camera could raise the lens."
+	}
+	return d
 }
 
 // signature changes whenever the status page would look different.
@@ -447,7 +471,8 @@ func (s *Server) signature() string {
 		last = ev[0].Time.UnixNano()
 	}
 	data, _ := json.Marshal(st)
-	sum := sha256.Sum256(fmt.Appendf(data, "|%d|%d", len(ev), last))
+	c := s.backend.Config()
+	sum := sha256.Sum256(fmt.Appendf(data, "|%d|%d|%t|%d|%d", len(ev), last, c.MirrorPreview, c.OperatingPan, c.OperatingTilt))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -507,9 +532,6 @@ type eventView struct{ ISO, Clock, From, To string }
 func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	st := s.backend.Status()
 	d := s.base(id, "Status", "status")
-	d["AutoRefresh"] = true
-	d["Sig"] = s.signature()
-	d["S"] = st
 	d["Note"] = stateNotes[st.State]
 	d["Tone"] = stateTones[st.State]
 	d["Headline"] = stateTitles[st.State]
@@ -571,12 +593,7 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	on := st.Automation
 	d["CanMove"] = on && st.DeviceConnected && !st.HardwarePrivacy
 	d["CanMode"] = on && st.DeviceConnected && st.ControlChannel == "ok"
-	d["CanNudge"] = on && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy && st.Mode != "down"
 	d["CanStay"] = on && st.DeviceConnected
-	// The drawings: pan turns the top view clockwise for positive values,
-	// tilt turns the side view upwards for positive values.
-	d["PanRot"], d["TiltRot"] = st.PanDegrees, -st.TiltDegrees
-	d["PanWords"], d["TiltWords"] = panWords(st.PanDegrees), tiltWords(st.TiltDegrees)
 	var events []eventView
 	for _, e := range s.backend.Events() {
 		events = append(events, eventView{e.Time.Format(time.RFC3339), e.Time.Format("15:04:05"), e.From, e.To})
@@ -624,27 +641,81 @@ var actions = map[string]struct {
 
 func ptr(b bool) *bool { return &b }
 
+// back is the page a form was sent from, so that a control in the camera
+// panel does not throw the user from Settings to Status.
+func back(r *http.Request) string {
+	if u, err := url.Parse(r.Referer()); err == nil && u.Path == "/settings" {
+		return "/settings"
+	}
+	return "/"
+}
+
+func (s *Server) done(w http.ResponseWriter, r *http.Request, id string, resp ipc.Response, text, to string) {
+	if resp.OK {
+		s.setFlash(id, text, false)
+	} else {
+		s.setFlash(id, "Not done: "+resp.Error, true)
+	}
+	http.Redirect(w, r, to, http.StatusSeeOther)
+}
+
 func (s *Server) action(w http.ResponseWriter, r *http.Request, id string) {
-	a, ok := actions[r.PostForm.Get("do")]
+	do := r.PostForm.Get("do")
+	c := s.backend.Config()
+	switch do {
+	case "mirror-on", "mirror-off":
+		c.MirrorPreview = do == "mirror-on"
+		resp, text := ipc.Response{OK: true}, "The picture is mirrored. Apps still get the normal picture."
+		if !c.MirrorPreview {
+			text = "The picture is no longer mirrored."
+		}
+		if err := s.backend.SetConfig(c); err != nil {
+			resp = ipc.Response{Error: err.Error()}
+		}
+		s.done(w, r, id, resp, text, back(r))
+		return
+	case "move-left", "move-right":
+		// The arrows follow the picture on screen. Unmirrored, the picture
+		// moves against the lens, so left and right are swapped; mirrored,
+		// they match (owner's observation, verification session 13).
+		if !c.MirrorPreview {
+			do = map[string]string{"move-left": "move-right", "move-right": "move-left"}[do]
+		}
+	}
+	a, ok := actions[do]
 	if !ok {
 		http.Error(w, "Unknown action.", http.StatusBadRequest)
 		return
 	}
+	text := a.done
+	if strings.HasPrefix(do, "move-") {
+		text = "" // the picture shows it; a message for every press is noise
+	}
 	resp := s.backend.Do(a.req)
-	if wantsJSON(r) { // the Picture page: no reload, so the live preview keeps running
-		s.pictureJSON(w, resp.OK, a.done, resp.Error)
+	if resp.OK && text == "" {
+		http.Redirect(w, r, back(r), http.StatusSeeOther)
 		return
 	}
-	if resp.OK {
-		s.setFlash(id, a.done, false)
-	} else {
-		s.setFlash(id, "Not done: "+resp.Error, true)
-	}
-	http.Redirect(w, r, "/", http.StatusSeeOther)
+	s.done(w, r, id, resp, text, back(r))
 }
 
-func wantsJSON(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("Accept"), "application/json")
+// setHotkey stores the keyboard shortcut. The service checks that nothing
+// else on this Mac uses the combination.
+func (s *Server) setHotkey(w http.ResponseWriter, r *http.Request, id string) {
+	text := strings.TrimSpace(r.PostForm.Get("combo"))
+	done := "Keyboard shortcut removed."
+	if r.PostForm.Has("clear") {
+		text = ""
+	}
+	if text != "" {
+		k, err := hotkey.Parse(text)
+		if err != nil {
+			s.done(w, r, id, ipc.Response{Error: err.Error() + "."}, "", "/settings")
+			return
+		}
+		text, done = k.String(), "Keyboard shortcut set: "+k.Symbols()+"."
+	}
+	s.done(w, r, id, s.backend.Do(ipc.Request{Cmd: ipc.CmdHotkey, Arg: text}), done, "/settings")
 }
 
 // pictureView is one slider on the Picture page.
@@ -685,31 +756,6 @@ func lookViews(st *ipc.Status) []lookView {
 	}
 }
 
-func (s *Server) picturePage(w http.ResponseWriter, id string) {
-	st := s.backend.Status()
-	d := s.base(id, "Picture", "picture")
-	d["Script"] = true
-	d["S"] = st
-	d["Controls"] = s.pictureViews()
-	d["Looks"] = lookViews(st)
-	d["Can"] = st.Automation && st.DeviceConnected
-	d["CanNudge"] = st.Automation && st.DeviceConnected && !st.HardwarePrivacy
-	s.render(w, "picture", d)
-}
-
-// pictureJSON answers a request from the Picture page's script with the
-// result and the picture state as it is now.
-func (s *Server) pictureJSON(w http.ResponseWriter, ok bool, done, problem string) {
-	st := s.backend.Status()
-	out := map[string]any{"ok": ok, "message": done, "controls": s.pictureViews(), "looks": lookViews(st),
-		"tracking_paused": st.TrackingPaused}
-	if !ok {
-		out["message"] = "Not done: " + problem
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(out)
-}
-
 // pictureSet handles the Picture page's sliders. One control per request:
 // "set" and "value" set it by hand, "auto" (a control's name, or "all")
 // hands it back to the looks.
@@ -730,17 +776,7 @@ func (s *Server) pictureSet(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		req.Value = &v
 	}
-	resp := s.backend.Do(req)
-	if wantsJSON(r) {
-		s.pictureJSON(w, resp.OK, done, resp.Error)
-		return
-	}
-	if resp.OK {
-		s.setFlash(id, done, false)
-	} else {
-		s.setFlash(id, "Not done: "+resp.Error, true)
-	}
-	http.Redirect(w, r, "/picture", http.StatusSeeOther)
+	s.done(w, r, id, s.backend.Do(req), done, back(r))
 }
 
 func panWords(deg int) string {
@@ -787,8 +823,10 @@ func delayLabel(sec int) string {
 
 func (s *Server) settingsPage(w http.ResponseWriter, id string, c config.Config, problem string, code int) {
 	d := s.base(id, "Settings", "settings")
-	d["SettingsScript"] = true
-	d["C"] = c
+	d["C"] = c // on a refused save: what the user typed
+	if k, err := hotkey.Parse(c.Hotkey); err == nil {
+		d["HotkeyShown"] = k.Symbols()
+	}
 	d["Error"] = problem
 	choices := []int{0, 5, 10, 30, 60, 300, 900, config.NeverPark}
 	found := false
@@ -815,14 +853,6 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string)
 	c.KeepMicOn = f.Has("keep_microphone_on")
 	c.WakeFromPrivacy = f.Has("wake_from_privacy")
 	var problem string
-	c.Hotkey = ""
-	if text := strings.TrimSpace(f.Get("hotkey")); text != "" {
-		if k, err := hotkey.Parse(text); err != nil {
-			problem = "Keyboard shortcut: " + err.Error() + "."
-		} else {
-			c.Hotkey = k.String()
-		}
-	}
 	num := func(name string, into *int) {
 		v, err := strconv.Atoi(strings.TrimSpace(f.Get(name)))
 		if err != nil && problem == "" {

@@ -1,7 +1,5 @@
 {{define "content"}}
-<p id="lost" class="note note-bad" role="alert" hidden>The service is not answering. This page updates when it is back.</p>
-
-<section class="panel reading" data-sig="{{.Sig}}" aria-labelledby="reading-title">
+<section class="panel reading" aria-labelledby="reading-title">
   <div class="reading-now">
     <h1 id="reading-title">Right now</h1>
     <p class="reading-value" data-tone="{{.Tone}}">{{.Headline}}</p>
@@ -45,63 +43,6 @@
     </form>
   </div>
   {{end}}
-</section>
-
-<section class="panel" aria-labelledby="lens-title">
-  <div class="lens">
-    <div class="lens-text">
-      <h2 id="lens-title">Lens position</h2>
-      <p>{{if eq .S.Mode "auto"}}In Automatic mode the camera moves the lens itself while an app uses it. The saved position is where the lens starts.{{else}}The saved position is where the lens points every time it rises.{{end}}</p>
-      {{if .S.TrackingPaused}}<p class="note note-ok" role="status">Following is paused while you position the lens. It comes back when you press Save position, or 2 minutes after your last move.</p>
-      {{else if and (eq .S.Mode "auto") .CanNudge}}<p class="lens-hint">Using the arrows pauses following so the lens stays where you point it.</p>{{end}}
-      {{if and .S.DeviceConnected (not .CanNudge)}}<p class="why">{{if eq .S.Mode "off"}}The arrows are off because the mode is Off.{{else if eq .S.Mode "privacy"}}The arrows are off in Privacy mode.{{else if eq .S.Mode "down"}}The arrows are off in Lens down mode.{{else}}The lens is down. It can be positioned when it is up: open an app that uses the camera, or choose Lens stays up.{{end}}</p>{{end}}
-    </div>
-
-    <figure class="dials" aria-label="{{if .S.PositionKnown}}Lens points {{.PanWords}} and {{.TiltWords}}{{else}}Lens position not known{{end}}">
-      <div class="dial">
-        <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
-          <path class="dial-arc" d="M 14.5 86.3 A 52 52 0 1 1 105.5 86.3" />
-          <line class="dial-tick" x1="60" y1="8" x2="60" y2="16" />
-          <circle class="dial-body" cx="60" cy="60" r="20" />
-          {{if .S.PositionKnown}}<g transform="rotate({{.PanRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 46 14 L 74 14 Z" /><circle class="dial-eye" cx="60" cy="44" r="6" /></g>{{end}}
-        </svg>
-        <figcaption>From above<span>{{if .S.PositionKnown}}{{.PanWords}}{{else}}not known{{end}}</span></figcaption>
-      </div>
-      <div class="dial">
-        <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
-          <path class="dial-arc" d="M 60 8 A 52 52 0 0 1 60 112" />
-          <line class="dial-tick" x1="104" y1="60" x2="112" y2="60" />
-          <rect class="dial-body" x="40" y="74" width="40" height="34" rx="6" />
-          <circle class="dial-body" cx="60" cy="60" r="20" />
-          {{if .S.PositionKnown}}<g transform="rotate({{.TiltRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 106 46 L 106 74 Z" /><circle class="dial-eye" cx="76" cy="60" r="6" /></g>{{end}}
-        </svg>
-        <figcaption>From the side<span>{{if .S.PositionKnown}}{{.TiltWords}}{{else}}not known{{end}}</span></figcaption>
-      </div>
-    </figure>
-
-    <form method="post" action="/action" class="joy" aria-label="Move the lens">
-      <input type="hidden" name="csrf" value="{{.CSRF}}">
-      <div class="joy-pad">
-        <button type="submit" name="do" value="move-up" class="joy-btn joy-up" aria-label="Up"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
-        <button type="submit" name="do" value="move-left" class="joy-btn joy-left" aria-label="Left"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
-        <button type="submit" name="do" value="move-center" class="joy-btn joy-mid" aria-label="Centre"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /></svg></button>
-        <button type="submit" name="do" value="move-right" class="joy-btn joy-right" aria-label="Right"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
-        <button type="submit" name="do" value="move-down" class="joy-btn joy-down" aria-label="Down"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
-      </div>
-      <button type="submit" name="do" value="save-position" class="btn"{{if not .CanNudge}} disabled{{end}}>Save position</button>
-      <p class="joy-note">Each press turns the lens 5 degrees. The saved position is where the lens goes when it rises.</p>
-    </form>
-  </div>
-</section>
-
-<section class="panel" aria-labelledby="picture-title">
-  <div class="row">
-    <div>
-      <h2 id="picture-title">Picture</h2>
-      <p>Live preview, looks such as Studio light, and sliders for brightness, contrast, saturation and sharpness.</p>
-    </div>
-    <a class="btn" href="/picture">Open Picture</a>
-  </div>
 </section>
 
 <section class="panel" aria-labelledby="details-title">

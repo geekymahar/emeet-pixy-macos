@@ -1,28 +1,306 @@
-// Reloads the status page when the service reports a change. The page works
-// without this script; it then refreshes itself every few seconds instead.
+// The dashboard's one script. The camera picture on the left stays alive
+// while the rest of the page is replaced: page changes, button presses and
+// status updates fetch the new page and swap in its two changing parts.
+// Without this script every link and form still works, with full reloads
+// and no picture.
 (function () {
   "use strict";
-  var root = document.querySelector("[data-sig]");
-  var lost = document.getElementById("lost");
-  if (!root || !lost) { return; }
-  var sig = root.getAttribute("data-sig");
+  var doc = document;
+  var cam = doc.getElementById("cam");
+  var video = doc.getElementById("video");
+  var empty = doc.getElementById("preview-empty");
+  if (!cam || !video || !doc.getElementById("view") || !doc.getElementById("controls")) { return; }
+  doc.documentElement.classList.add("js");
 
-  function check() {
-    if (document.hidden) { return; }
-    fetch("/status.json", { credentials: "same-origin", cache: "no-store" })
-      .then(function (r) {
-        if (r.status === 401) { window.location.reload(); return null; }
-        if (!r.ok) { throw new Error("status " + r.status); }
-        return r.json();
-      })
-      .then(function (d) {
-        if (!d) { return; }
-        lost.hidden = true;
-        if (d.sig !== sig) { window.location.reload(); }
-      })
-      .catch(function () { lost.hidden = false; });
+  function part(id) { return doc.getElementById(id); }
+  var busy = 0;
+  var recording = false;
+
+  // ---- Swapping the changing parts -------------------------------------
+
+  function focusKey(el) {
+    if (!el || !el.form || !el.name) { return null; }
+    return { action: el.form.getAttribute("action"), name: el.name, value: el.value, type: el.type };
   }
 
-  window.setInterval(check, 2000);
-  document.addEventListener("visibilitychange", check);
+  function refocus(key) {
+    if (!key) { return; }
+    var list = doc.querySelectorAll('form[action="' + key.action + '"] [name="' + key.name + '"]');
+    for (var i = 0; i < list.length; i++) {
+      var el = list[i];
+      // A toggle changes its value (on to off), so the same name is enough for one-button forms.
+      if (el.type === key.type && (el.value === key.value || list.length === 1 || key.type === "range") && !el.disabled) { el.focus(); return; }
+    }
+  }
+
+  function swap(html, what) {
+    var next = new DOMParser().parseFromString(html, "text/html");
+    var key = focusKey(doc.activeElement);
+    var dragging = doc.activeElement && doc.activeElement.type === "range" && what.gentle;
+    var nv = next.getElementById("view");
+    var nc = next.getElementById("controls");
+    if (!nv || !nc) { return false; }
+    if (what.view) {
+      part("view").replaceWith(doc.adoptNode(nv));
+      doc.title = part("view").getAttribute("data-title") || doc.title;
+      var page = part("view").getAttribute("data-page");
+      doc.querySelectorAll("nav a[data-page]").forEach(function (a) {
+        if (a.getAttribute("data-page") === page) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
+      });
+    }
+    if (!dragging) { part("controls").replaceWith(doc.adoptNode(nc)); }
+    else { part("controls").setAttribute("data-sig", nc.getAttribute("data-sig")); }
+    refocus(key);
+    after();
+    return true;
+  }
+
+  var flashTimer = 0;
+  function after() {
+    window.clearTimeout(flashTimer);
+    if (doc.querySelector("[data-flash]")) {
+      flashTimer = window.setTimeout(function () {
+        doc.querySelectorAll("[data-flash]").forEach(function (n) { n.hidden = true; });
+      }, 6500);
+    }
+    var rec = doc.querySelector("[data-record]");
+    if (rec) { rec.hidden = false; }
+    sync();
+  }
+
+  function say(text) {
+    var lost = part("lost");
+    if (!lost) { return; }
+    lost.textContent = text;
+    lost.hidden = false;
+  }
+
+  function get(url, what, push) {
+    busy++;
+    return fetch(url, { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.text(); })
+      .then(function (html) {
+        if (!swap(html, what)) { window.location.assign(url); return; }
+        if (push) { window.history.pushState(null, "", url); window.scrollTo(0, 0); }
+      })
+      .catch(function () { say("The service is not answering. This page updates when it is back."); })
+      .then(function () { busy--; });
+  }
+
+  function here() { return window.location.pathname; }
+  function isPage(path) { return path === "/" || path === "/settings"; }
+
+  doc.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("a[href]");
+    if (!a || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) { return; }
+    var url = new URL(a.href, window.location.href);
+    if (url.origin !== window.location.origin || !isPage(url.pathname)) { return; }
+    e.preventDefault();
+    if (url.pathname !== here()) { get(url.pathname, { view: true }, true); }
+  });
+  window.addEventListener("popstate", function () { get(here(), { view: true }, false); });
+
+  doc.addEventListener("submit", function (e) {
+    var form = e.target;
+    if ((form.getAttribute("method") || "").toLowerCase() !== "post") { return; }
+    e.preventDefault();
+    var body = new URLSearchParams();
+    new FormData(form).forEach(function (v, k) { body.append(k, v); });
+    var by = e.submitter;
+    if (by && by.name) {
+      body.delete(by.name); // a button wins over a field of the same name
+      body.append(by.name, by.value);
+      if (by.name === "auto") { body.delete("value"); }
+    }
+    busy++;
+    fetch(form.getAttribute("action"), { method: "POST", body: body, credentials: "same-origin" })
+      .then(function (r) {
+        return r.text().then(function (text) {
+          var html = (r.headers.get("Content-Type") || "").indexOf("text/html") === 0;
+          if (!html) { say(text.trim() || "The request was refused."); return; }
+          var path = new URL(r.url).pathname;
+          swap(text, { view: true });
+          if (isPage(path) && path !== here()) { window.history.pushState(null, "", path); }
+        });
+      })
+      .catch(function () { say("The service is not answering. This page updates when it is back."); })
+      .then(function () { busy--; });
+  });
+
+  // Sliders: show the number while dragging, send it on release.
+  doc.addEventListener("input", function (e) {
+    if (e.target.type !== "range") { return; }
+    var out = e.target.form && e.target.form.querySelector("output");
+    if (out) { out.textContent = e.target.value; }
+  });
+  doc.addEventListener("change", function (e) {
+    if (e.target.type === "range" && e.target.form) { e.target.form.requestSubmit(); }
+  });
+
+  // ---- Status updates ---------------------------------------------------
+
+  function poll() {
+    if (doc.hidden || busy || recording) { return; }
+    fetch("/status.json", { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { if (!r.ok) { throw new Error("status"); } return r.json(); })
+      .then(function (d) {
+        var lost = part("lost");
+        if (lost) { lost.hidden = true; }
+        if (busy || d.sig === part("controls").getAttribute("data-sig")) { return; }
+        // On Settings the form may be half filled in: leave it alone.
+        get(here(), { view: here() === "/", gentle: true }, false);
+      })
+      .catch(function () { say("The service is not answering. This page updates when it is back."); });
+  }
+  window.setInterval(poll, 2000);
+
+  // ---- The live picture -------------------------------------------------
+  // The browser opens the camera; the service never does. The picture runs
+  // only while this page is in front, so a forgotten tab does not keep the
+  // lens up.
+
+  var stream = null;
+  var starting = false;
+  var problem = "";
+
+  function wanted() {
+    try { return window.localStorage.getItem("pixy-picture") !== "off"; } catch (e) { return true; }
+  }
+  function want(on) {
+    try { window.localStorage.setItem("pixy-picture", on ? "on" : "off"); } catch (e) { /* private window */ }
+  }
+  function why() { return part("controls").getAttribute("data-preview-why") || ""; }
+
+  function stop() {
+    if (stream) { stream.getTracks().forEach(function (t) { t.stop(); }); }
+    stream = null;
+    video.srcObject = null;
+    video.hidden = true;
+  }
+
+  function play(s) {
+    starting = false;
+    if (why() || !wanted() || doc.hidden) { s.getTracks().forEach(function (t) { t.stop(); }); paint(); return; }
+    stream = s;
+    video.srcObject = s;
+    video.hidden = false;
+    paint();
+  }
+
+  function isPixy(label) { return /pixy/i.test(label || ""); }
+
+  function start() {
+    var media = navigator.mediaDevices;
+    if (!media || !media.getUserMedia) {
+      problem = "This browser does not offer the camera to this page. Open it as localhost:" + window.location.port + " instead, or use another browser.";
+      paint();
+      return;
+    }
+    starting = true;
+    paint();
+    media.getUserMedia({ video: true, audio: false }).then(function (s) {
+      var track = s.getVideoTracks()[0];
+      if (isPixy(track && track.label)) { play(s); return null; }
+      // The browser picked another camera. Find the PIXY now that names are visible.
+      return media.enumerateDevices().then(function (list) {
+        var pixy = list.filter(function (d) { return d.kind === "videoinput" && isPixy(d.label); })[0];
+        s.getTracks().forEach(function (t) { t.stop(); });
+        if (!pixy) {
+          starting = false;
+          problem = "The browser offers \u201c" + (track ? track.label : "another camera") + "\u201d, not the PIXY. Choose EMEET PIXY in the browser\u2019s camera setting for this page.";
+          paint();
+          return null;
+        }
+        return media.getUserMedia({ video: { deviceId: { exact: pixy.deviceId } }, audio: false }).then(play);
+      });
+    }).catch(function (e) {
+      starting = false;
+      stop();
+      problem = e && e.name === "NotAllowedError"
+        ? "The browser did not allow the camera. Allow it for this page in the browser\u2019s site settings, then press Turn picture on."
+        : "The camera could not be opened: " + (e && e.message ? e.message : "unknown reason") + ".";
+      paint();
+    });
+  }
+
+  function paint() {
+    var reason = why();
+    cam.classList.toggle("is-mirrored", part("controls").getAttribute("data-mirror") === "true");
+    var button = doc.querySelector("[data-preview-toggle]");
+    if (button) {
+      button.hidden = !!reason;
+      button.textContent = stream || starting ? "Turn picture off" : "Turn picture on";
+    }
+    empty.hidden = !!stream;
+    empty.textContent = reason || problem || (starting ? "Starting the camera\u2026" : (wanted() ? "The picture is paused." : "The picture is off."));
+  }
+
+  function sync() {
+    var should = !why() && wanted() && !doc.hidden && !problem;
+    if (should && !stream && !starting) { start(); }
+    if (!should && stream) { stop(); }
+    paint();
+  }
+
+  doc.addEventListener("click", function (e) {
+    if (!e.target.closest || !e.target.closest("[data-preview-toggle]")) { return; }
+    var on = !(stream || starting);
+    problem = "";
+    want(on);
+    if (!on) { stop(); }
+    sync();
+  });
+  doc.addEventListener("visibilitychange", function () { sync(); poll(); });
+  window.addEventListener("pagehide", stop);
+
+  // ---- Recording the keyboard shortcut ---------------------------------
+
+  var symbols = { ctrl: "\u2303", opt: "\u2325", shift: "\u21e7", cmd: "\u2318" };
+
+  function hint(text) {
+    var el = part("hotkey-hint");
+    if (el) { el.textContent = text; }
+  }
+
+  function endRecording(button) {
+    recording = false;
+    if (button) { button.textContent = "Record shortcut"; button.setAttribute("aria-pressed", "false"); }
+  }
+
+  doc.addEventListener("click", function (e) {
+    var button = e.target.closest && e.target.closest("[data-record]");
+    if (!button) { return; }
+    if (recording) { endRecording(button); hint(""); return; }
+    recording = true;
+    button.textContent = "Press the keys\u2026";
+    button.setAttribute("aria-pressed", "true");
+    hint("Press the combination now. Esc cancels.");
+  });
+
+  doc.addEventListener("keydown", function (e) {
+    if (!recording) { return; }
+    var button = doc.querySelector("[data-record]");
+    var form = part("hotkey-form");
+    if (!button || !form) { recording = false; return; }
+    if (e.key === "Tab") { return; } // keep keyboard navigation working
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === "Escape") { endRecording(button); hint(""); return; }
+    var mods = [];
+    if (e.ctrlKey) { mods.push("ctrl"); }
+    if (e.altKey) { mods.push("opt"); }
+    if (e.shiftKey) { mods.push("shift"); }
+    if (e.metaKey) { mods.push("cmd"); }
+    var held = mods.map(function (m) { return symbols[m]; }).join("");
+    var m = /^(?:Key([A-Z])|Digit([0-9])|(F(?:[1-9]|1[0-2])))$/.exec(e.code);
+    if (!m) { hint(held ? held + "\u2026 now add a letter, digit or F-key." : "Hold at least two of Control, Option, Shift and Command."); return; }
+    var key = m[1] || m[2] || m[3];
+    if (mods.length < 2) { hint(held + key + " is too easy to hit by accident. Hold at least two of Control, Option, Shift and Command."); return; }
+    form.querySelector('[name="combo"]').value = mods.concat(key).join("+");
+    hint("Checking " + held + key + "\u2026");
+    endRecording(button);
+    form.requestSubmit(form.querySelector(".hotkey-save"));
+  }, true);
+
+  after();
 })();

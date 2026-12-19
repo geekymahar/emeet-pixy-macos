@@ -979,3 +979,28 @@ func TestLensDownStopsTrackingParksAndIsRemembered(t *testing.T) {
 		t.Fatal("lens down still stored")
 	}
 }
+
+func TestManualModeStopsTrackingThenGoesToTheSavedPosition(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: 1, pos: Position{Pan: 40 * ArcsecPerDegree, Tilt: 12 * ArcsecPerDegree}}
+	cfg := quickConfig()
+	cfg.OperatingPan, cfg.OperatingTilt = 5, -6
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+	if err := s.SetManual(); err != nil {
+		t.Fatal(err)
+	}
+	if got := waitModeSets(cam, 1); len(got) != 1 || got[0] != ModeIdle {
+		t.Fatalf("mode writes = %v, want [0]", got)
+	}
+	want := Position{Pan: 5 * ArcsecPerDegree, Tilt: -6 * ArcsecPerDegree}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if p, _ := cam.Position(); p == want {
+			return
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
+	p, _ := cam.Position()
+	t.Fatalf("lens at %+v, want the saved position %+v", p, want)
+}

@@ -75,6 +75,9 @@ void pixy_start_events(void);
 // The keyboard shortcut. mods: 1 control, 2 option, 4 shift, 8 command.
 // A negative keycode removes the shortcut. Needs pixy_run_main to be running.
 int pixy_hotkey_set(int keycode, int mods);
+// Reports whether a combination is taken: 0 free, 1 a macOS system shortcut
+// that is switched on, 2 registered by another app. Registers nothing.
+int pixy_hotkey_taken(int keycode, int mods);
 // Runs the main event loop on the calling (main) thread. Does not return.
 void pixy_run_main(void);
 

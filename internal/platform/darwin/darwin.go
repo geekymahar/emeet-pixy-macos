@@ -202,6 +202,11 @@ func SetHotkey(code, mods int) error {
 	return toErr(C.pixy_hotkey_set(C.int(code), C.int(mods)))
 }
 
+// HotkeyTaken reports whether a combination is already in use: 0 free, 1 by
+// a macOS system shortcut, 2 by another app. A shortcut that only exists in
+// one app's menus cannot be seen from here.
+func HotkeyTaken(code, mods int) int { return int(C.pixy_hotkey_taken(C.int(code), C.int(mods))) }
+
 // RunMain runs the macOS event loop. It must be called on the main thread
 // and does not return.
 func RunMain() { C.pixy_run_main() }

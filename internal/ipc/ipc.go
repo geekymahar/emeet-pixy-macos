@@ -41,6 +41,7 @@ const (
 	CmdPictureSet = "picture-set"
 	CmdStayUp     = "stay-up" // needs On: keep the lens up until switched off
 	CmdMode       = "mode"    // Arg: auto, manual, down, privacy or off
+	CmdHotkey     = "hotkey"  // Arg: a combination such as ctrl+opt+cmd+U, or empty for none
 )
 
 // Request is one command.

@@ -1,7 +1,6 @@
 package web
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -49,7 +48,9 @@ func (b *fakeBackend) Status() *ipc.Status {
 func (b *fakeBackend) Do(r ipc.Request) ipc.Response {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.done = append(b.done, r)
+	if r.Cmd != ipc.CmdPicture { // a read, made for every page
+		b.done = append(b.done, r)
+	}
 	if b.fail != "" {
 		return ipc.Response{Error: b.fail}
 	}
@@ -173,7 +174,10 @@ func TestDashboardOpensWithoutSignIn(t *testing.T) {
 	if got := c.s.URL(); got != "http://pixy.localhost:8377/" {
 		t.Fatalf("URL = %q", got)
 	}
-	for _, p := range []string{"/", "/picture", "/settings"} {
+	if w := c.get("/picture"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
+		t.Fatalf("old Picture address: %d to %q", w.Code, w.Header().Get("Location"))
+	}
+	for _, p := range []string{"/", "/settings"} {
 		w := c.get(p)
 		if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
 			t.Fatalf("GET %s: %d, cookies %d", p, w.Code, len(w.Result().Cookies()))
@@ -309,6 +313,9 @@ func TestGetNeverChangesAnything(t *testing.T) {
 func TestActionsMapToTheFixedCommandSet(t *testing.T) {
 	c, b := signedIn(t)
 	for name, a := range actions {
+		if name == "move-left" || name == "move-right" { // swapped by the mirror setting, see TestArrowsFollowThePictureAndMirrorSwapsThem
+			continue
+		}
 		w := c.do(http.MethodPost, "/action", url.Values{"do": {name}, "csrf": {c.csrf()}}, opts{})
 		if w.Code != http.StatusSeeOther {
 			t.Fatalf("%s: %d", name, w.Code)
@@ -418,8 +425,11 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 			t.Errorf("status page lacks %q", want)
 		}
 	}
-	if strings.Contains(body, "disabled") {
-		t.Error("a control is disabled although everything is available")
+	tilesOff := func(body string) int {
+		return strings.Count(body, `class="mode" aria-pressed="false" disabled`) + strings.Count(body, `class="mode" aria-pressed="true" disabled`)
+	}
+	if tilesOff(body) != 0 || strings.Contains(body, `class="joy-btn joy-up" aria-label="Up" disabled`) {
+		t.Error("a mode or the arrow pad is disabled although everything is available")
 	}
 	if strings.Count(body, `aria-pressed="true"`) < 1 || !tile(body, "manual", `aria-pressed="true">`) || strings.Count(body, `class="mode" aria-pressed="true"`) != 1 {
 		t.Error("exactly one mode tile, Manual, must be shown as chosen")
@@ -429,9 +439,9 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	b.status.ControlChannel = "busy"
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
-	if strings.Count(body, "disabled") != 3 || !strings.Contains(body, "Quit EMEET STUDIO") ||
+	if tilesOff(body) != 3 || !strings.Contains(body, "Quit EMEET STUDIO") ||
 		!tile(body, "auto", `aria-pressed="false" disabled`) || !tile(body, "privacy", `aria-pressed="false" disabled`) || !tile(body, "down", `aria-pressed="false">`) {
-		t.Errorf("busy channel: want Automatic, Manual and Privacy disabled with a reason; disabled count %d", strings.Count(body, "disabled"))
+		t.Errorf("busy channel: want Automatic, Manual and Privacy disabled with a reason; disabled count %d", tilesOff(body))
 	}
 
 	b.mu.Lock()
@@ -590,28 +600,30 @@ func TestSessionSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
 	_ = token
 }
 
-func TestPicturePageAndSliders(t *testing.T) {
+func TestCameraPanelIsOnEveryPage(t *testing.T) {
 	c, b := signedIn(t)
-	w := c.get("/picture")
-	body := w.Body.String()
-	for _, want := range []string{`type="range"`, `min="0"`, `max="255"`, `value="140"`, "by hand", "Studio light", "Low light", "Vivid", "Show preview", "/static/picture.js"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("picture page lacks %q", want)
+	for _, p := range []string{"/", "/settings"} {
+		w := c.get(p)
+		body := w.Body.String()
+		for _, want := range []string{`id="video"`, `id="controls"`, `id="view"`, `type="range"`, `min="0"`, `max="255"`, `value="140"`, "by hand", "Studio light", "Low light", "Vivid", "Mirror", "Save position", "/static/app.js"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s lacks %q", p, want)
+			}
+		}
+		if !strings.Contains(w.Header().Get("Permissions-Policy"), "camera=(self)") || !strings.Contains(w.Header().Get("Permissions-Policy"), "microphone=()") {
+			t.Errorf("Permissions-Policy = %q", w.Header().Get("Permissions-Policy"))
 		}
 	}
-	if !strings.Contains(w.Header().Get("Permissions-Policy"), "camera=(self)") || !strings.Contains(w.Header().Get("Permissions-Policy"), "microphone=()") {
-		t.Errorf("Permissions-Policy = %q", w.Header().Get("Permissions-Policy"))
-	}
 
-	w = c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}}, opts{})
+	w := c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}}, opts{})
 	got := b.done[len(b.done)-1]
-	if w.Code != http.StatusSeeOther || got.Cmd != ipc.CmdPictureSet || got.Arg != "contrast" || got.Value == nil || *got.Value != 150 {
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" || got.Cmd != ipc.CmdPictureSet || got.Arg != "contrast" || got.Value == nil || *got.Value != 150 {
 		t.Fatalf("set: %d, sent %+v", w.Code, got)
 	}
-	w = c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}, "auto": {"contrast"}}, opts{})
+	w = c.do(http.MethodPost, "/picture", url.Values{"csrf": {c.csrf()}, "set": {"contrast"}, "value": {"150"}, "auto": {"contrast"}}, opts{referer: "http://" + host + "/settings"})
 	got = b.done[len(b.done)-1]
-	if w.Code != http.StatusSeeOther || got.Arg != "contrast" || got.Value != nil {
-		t.Fatalf("auto: %d, sent %+v", w.Code, got)
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings" || got.Arg != "contrast" || got.Value != nil {
+		t.Fatalf("auto from Settings: %d to %q, sent %+v", w.Code, w.Header().Get("Location"), got)
 	}
 	for _, bad := range []string{"", "lots", "1.5", "99999999999999999999"} {
 		n := len(b.done)
@@ -624,27 +636,44 @@ func TestPicturePageAndSliders(t *testing.T) {
 	}
 }
 
-func TestPicturePageScriptGetsJSONAndNoRedirect(t *testing.T) {
+func TestArrowsFollowThePictureAndMirrorSwapsThem(t *testing.T) {
 	c, b := signedIn(t)
-	r := httptest.NewRequest(http.MethodPost, "/action", strings.NewReader(url.Values{"csrf": {c.csrf()}, "do": {"move-left"}}.Encode()))
-	r.Host = host
-	r.RemoteAddr = "127.0.0.1:50000"
-	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	r.Header.Set("Origin", "http://"+host)
-	r.Header.Set("Accept", "application/json")
-	r.AddCookie(c.cookie)
-	w := httptest.NewRecorder()
-	c.s.ServeHTTP(w, r)
-	var out struct {
-		OK       bool   `json:"ok"`
-		Message  string `json:"message"`
-		Controls []struct{ Name string }
+	press := func(do string) string {
+		c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {do}}, opts{})
+		return b.done[len(b.done)-1].Arg
 	}
-	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || !out.OK || out.Message != "Lens moved left." || len(out.Controls) != 2 {
-		t.Fatalf("code %d, body %s, err %v", w.Code, w.Body.String(), err)
+	if l, r, u := press("move-left"), press("move-right"), press("move-up"); l != "right" || r != "left" || u != "up" {
+		t.Fatalf("unmirrored: left sent %q, right sent %q, up sent %q", l, r, u)
 	}
-	if b.done[0].Cmd != ipc.CmdMove {
-		t.Fatalf("sent %+v", b.done[0])
+	if w := c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {"mirror-on"}}, opts{}); w.Code != http.StatusSeeOther || len(b.saved) != 1 || !b.saved[0].MirrorPreview {
+		t.Fatalf("mirror on: %d, saved %+v", w.Code, b.saved)
+	}
+	if l, r := press("move-left"), press("move-right"); l != "left" || r != "right" {
+		t.Fatalf("mirrored: left sent %q, right sent %q", l, r)
+	}
+	if body := c.get("/").Body.String(); !strings.Contains(body, `data-mirror="true"`) || !strings.Contains(body, `value="mirror-off"`) {
+		t.Error("the page does not show the mirror as on")
+	}
+}
+
+func TestAutomaticHasNoArrowsAndSomeModesNoPicture(t *testing.T) {
+	c, b := signedIn(t)
+	set := func(mode string) string {
+		b.mu.Lock()
+		b.status.Mode = mode
+		b.mu.Unlock()
+		return c.get("/").Body.String()
+	}
+	if body := set("auto"); strings.Contains(body, "joy-btn") || strings.Contains(body, "Save position<") || !strings.Contains(body, "does not report where the lens points") {
+		t.Error("Automatic must show no arrow pad, and say why no position is shown")
+	}
+	if body := set("manual"); !strings.Contains(body, "joy-btn") || !strings.Contains(body, `data-preview-why=""`) {
+		t.Error("Manual must show the arrow pad and allow the picture")
+	}
+	for mode, why := range map[string]string{"privacy": "No picture in Privacy mode", "down": "No picture in Lens down mode"} {
+		if body := set(mode); !strings.Contains(body, `data-preview-why="`+why) {
+			t.Errorf("%s: the page must not start the camera", mode)
+		}
 	}
 }
 
@@ -662,24 +691,43 @@ func TestOffModeDisablesTheArrowsButNotTheModes(t *testing.T) {
 	}
 }
 
-func TestKeyboardShortcutIsValidatedAndSaved(t *testing.T) {
+func TestKeyboardShortcutGoesThroughTheServiceCheck(t *testing.T) {
 	c, b := signedIn(t)
-	f := settingsForm(c)
-	f.Set("hotkey", " Control+Option+cmd+u ")
-	if w := c.do(http.MethodPost, "/settings", f, opts{}); w.Code != http.StatusSeeOther || len(b.saved) != 1 || b.saved[0].Hotkey != "ctrl+opt+cmd+U" {
-		t.Fatalf("save: %d, saved %+v", w.Code, b.saved)
+	post := func(f url.Values) *httptest.ResponseRecorder {
+		f.Set("csrf", c.csrf())
+		return c.do(http.MethodPost, "/hotkey", f, opts{})
 	}
+	w := post(url.Values{"combo": {" Control+Option+cmd+u "}})
+	if got := b.done[len(b.done)-1]; w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/settings" || got.Cmd != ipc.CmdHotkey || got.Arg != "ctrl+opt+cmd+U" {
+		t.Fatalf("set: %d, sent %+v", w.Code, got)
+	}
+	if body := c.get("/settings").Body.String(); !strings.Contains(body, "Keyboard shortcut set: \u2303\u2325\u2318U.") {
+		t.Error("no confirmation with the keys shown")
+	}
+	n := len(b.done)
 	for _, bad := range []string{"cmd+U", "ctrl+opt+space", "<script>"} {
-		f.Set("hotkey", bad)
-		if w := c.do(http.MethodPost, "/settings", f, opts{}); w.Code != http.StatusUnprocessableEntity || len(b.saved) != 1 || strings.Contains(w.Body.String(), "<script>") {
-			t.Errorf("%q: %d", bad, w.Code)
+		if w := post(url.Values{"combo": {bad}}); w.Code != http.StatusSeeOther || len(b.done) != n {
+			t.Errorf("%q reached the service", bad)
+		}
+		if body := c.get("/settings").Body.String(); !strings.Contains(body, "Not done:") || strings.Contains(body, "<script>") {
+			t.Errorf("%q: no refusal shown", bad)
 		}
 	}
-	f.Set("hotkey", "")
-	if c.do(http.MethodPost, "/settings", f, opts{}); len(b.saved) != 2 || b.saved[1].Hotkey != "" {
-		t.Fatalf("clearing: %+v", b.saved)
+	b.mu.Lock()
+	b.fail = "\u2303\u2325\u2318U is already a macOS shortcut. Try other keys."
+	b.mu.Unlock()
+	post(url.Values{"combo": {"ctrl+opt+cmd+U"}})
+	if body := c.get("/settings").Body.String(); !strings.Contains(body, "already a macOS shortcut. Try other keys.") {
+		t.Error("a taken combination is not reported")
 	}
-	if body := c.get("/settings").Body.String(); !strings.Contains(body, "/static/settings.js") || !strings.Contains(body, `name="hotkey"`) {
-		t.Error("settings page lacks the shortcut field or its script")
+	b.mu.Lock()
+	b.fail = ""
+	b.mu.Unlock()
+	post(url.Values{"combo": {"ctrl+opt+cmd+U"}, "clear": {"1"}})
+	if got := b.done[len(b.done)-1]; got.Cmd != ipc.CmdHotkey || got.Arg != "" {
+		t.Fatalf("remove sent %+v", got)
+	}
+	if body := c.get("/settings").Body.String(); !strings.Contains(body, `data-record`) || !strings.Contains(body, `name="combo"`) {
+		t.Error("settings page lacks the recorder or its plain field")
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -129,7 +130,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 	// Switched off, the service sends nothing to the camera. Reading and
 	// the switch itself still work.
 	switch req.Cmd {
-	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard, ipc.CmdAutomation, ipc.CmdMode:
+	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard, ipc.CmdAutomation, ipc.CmdMode, ipc.CmdHotkey:
 	default:
 		if !c.svc.Config().Automation {
 			return ipc.Response{Error: "PIXY control is switched off. Switch it on first."}
@@ -139,6 +140,8 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 	switch req.Cmd {
 	case ipc.CmdStatus:
 		return ipc.Response{OK: true, Status: c.status()}
+	case ipc.CmdHotkey:
+		return c.setHotkey(req.Arg)
 	case ipc.CmdPark:
 		if !c.svc.Status().Connected {
 			return fail(darwin.ErrNotFound)
@@ -302,6 +305,34 @@ func applyHotkey(text string) error {
 	return darwin.SetHotkey(k.Code, k.Mods)
 }
 
+// setHotkey stores a new keyboard shortcut after checking that nothing else
+// on this Mac uses it. An empty text, or "none", removes the shortcut.
+func (c *control) setHotkey(text string) ipc.Response {
+	cfg := c.svc.Config()
+	text = strings.TrimSpace(text)
+	if text == "" || text == "none" {
+		cfg.Hotkey = ""
+	} else {
+		k, err := hotkey.Parse(text)
+		if err != nil {
+			return ipc.Response{Error: err.Error()}
+		}
+		if k.String() != cfg.Hotkey {
+			switch darwin.HotkeyTaken(k.Code, k.Mods) {
+			case 1:
+				return ipc.Response{Error: k.Symbols() + " is already a macOS shortcut. Try other keys."}
+			case 2:
+				return ipc.Response{Error: k.Symbols() + " is already used by another app. Try other keys."}
+			}
+		}
+		cfg.Hotkey = k.String()
+	}
+	if err := c.SetConfig(cfg); err != nil {
+		return ipc.Response{Error: err.Error()}
+	}
+	return ipc.Response{OK: true}
+}
+
 // hotkeyPressed switches "Lens stays up". It is the silent way to raise the
 // lens before turning the camera on in a meeting.
 func (c *control) hotkeyPressed(log *slog.Logger) {
@@ -366,7 +397,13 @@ func (c *control) setMode(mode string) ipc.Response {
 			}
 		}
 		c.svc.SetLensDown(false)
-		if err := c.svc.SetTracking(mode == "auto"); err != nil {
+		var err error
+		if mode == "auto" {
+			err = c.svc.SetTracking(true)
+		} else {
+			err = c.svc.SetManual()
+		}
+		if err != nil {
 			return fail(err)
 		}
 	case "off":

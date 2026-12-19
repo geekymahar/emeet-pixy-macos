@@ -609,6 +609,49 @@ static OSStatus hotkey_fired(EventHandlerCallRef call, EventRef event, void *use
     return noErr;
 }
 
+static UInt32 carbon_mods(int mods) {
+    UInt32 m = 0;
+    if (mods & 1) m |= controlKey;
+    if (mods & 2) m |= optionKey;
+    if (mods & 4) m |= shiftKey;
+    if (mods & 8) m |= cmdKey;
+    return m;
+}
+
+int pixy_hotkey_taken(int keycode, int mods) {
+    __block int taken = 0;
+    void (^work)(void) = ^{
+        UInt32 m = carbon_mods(mods);
+        // The shortcuts of macOS itself (Spotlight, screenshots, Mission
+        // Control and so on), as set in System Settings.
+        CFArrayRef list = NULL;
+        if (CopySymbolicHotKeys(&list) == noErr && list) {
+            for (CFIndex i = 0; i < CFArrayGetCount(list); i++) {
+                CFDictionaryRef d = CFArrayGetValueAtIndex(list, i);
+                CFBooleanRef on = CFDictionaryGetValue(d, kHISymbolicHotKeyEnabled);
+                CFNumberRef code = CFDictionaryGetValue(d, kHISymbolicHotKeyCode);
+                CFNumberRef mod = CFDictionaryGetValue(d, kHISymbolicHotKeyModifiers);
+                SInt32 c = -1, md = 0;
+                if (!on || !CFBooleanGetValue(on) || !code || !mod) continue;
+                CFNumberGetValue(code, kCFNumberSInt32Type, &c);
+                CFNumberGetValue(mod, kCFNumberSInt32Type, &md);
+                if (c == keycode && ((UInt32)md & (controlKey | optionKey | shiftKey | cmdKey)) == m) taken = 1;
+            }
+            CFRelease(list);
+        }
+        if (taken) return;
+        // Another app that registered the same combination: macOS refuses
+        // a second registration. Ours is removed again at once.
+        EventHotKeyRef probe = NULL;
+        EventHotKeyID hid = {'pixy', 2};
+        OSStatus st = RegisterEventHotKey((UInt32)keycode, m, hid, GetEventDispatcherTarget(), kEventHotKeyExclusive, &probe);
+        if (st == noErr && probe) UnregisterEventHotKey(probe);
+        else taken = 2;
+    };
+    if ([NSThread isMainThread]) work(); else dispatch_sync(dispatch_get_main_queue(), work);
+    return taken;
+}
+
 int pixy_hotkey_set(int keycode, int mods) {
     __block int rc = PIXY_OK;
     void (^work)(void) = ^{
@@ -622,11 +665,7 @@ int pixy_hotkey_set(int keycode, int mods) {
             g_hotkey = NULL;
         }
         if (keycode < 0) return;
-        UInt32 m = 0;
-        if (mods & 1) m |= controlKey;
-        if (mods & 2) m |= optionKey;
-        if (mods & 4) m |= shiftKey;
-        if (mods & 8) m |= cmdKey;
+        UInt32 m = carbon_mods(mods);
         EventHotKeyID hid = {'pixy', 1};
         if (RegisterEventHotKey((UInt32)keycode, m, hid, GetEventDispatcherTarget(), 0, &g_hotkey) != noErr) {
             g_hotkey = NULL;

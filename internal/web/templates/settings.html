@@ -32,22 +32,36 @@
     <p>Off by default. When on, an app that starts the camera also ends Privacy mode.</p>
     <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
   </div>
-  <div class="field">
-    <label for="hotkey">Keyboard shortcut: lens up or down</label>
-    <p>Press it anywhere on this Mac to switch “Lens stays up” on or off, without a sound. It works in Automatic and Manual mode. Click the box and press the keys you want: at least two of Control, Option, Shift and Command, plus a letter, digit or F-key. Leave it empty for no shortcut. <span id="hotkey-shown"></span></p>
-    <div class="control">
-      <input type="text" id="hotkey" name="hotkey" class="input input-wide" value="{{.C.Hotkey}}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="for example ctrl+opt+cmd+U">
-      <button type="button" id="hotkey-clear" class="btn btn-quiet" hidden>Clear</button>
-    </div>
-  </div>
-  <div class="field">
-    <label>Startup position</label>
-    <p>Where the lens points every time it rises: pan {{.C.OperatingPan}}, tilt {{.C.OperatingTilt}} degrees. Change it with the arrow pad on the <a href="/">Status page</a> or the <a href="/picture">Picture page</a>, then press Save position.</p>
-    <div class="control"></div>
-  </div>
 
   <div class="form-end">
     <button type="submit" class="btn btn-primary">Save settings</button>
   </div>
 </form>
+
+<section class="panel" aria-labelledby="hotkey-title">
+  <div class="row">
+    <div>
+      <h2 id="hotkey-title">Keyboard shortcut: lens up or down</h2>
+      <p>Pressed anywhere on this Mac, it switches “Lens stays up” on or off, without a sound. It works in Automatic and Manual mode. Use at least two of Control, Option, Shift and Command, plus a letter, digit or F-key.</p>
+      <p class="hotkey-now">Now: <kbd>{{if .HotkeyShown}}{{.HotkeyShown}}{{else}}none{{end}}</kbd> <span id="hotkey-hint" role="status"></span></p>
+    </div>
+    <form method="post" action="/hotkey" id="hotkey-form">
+      <input type="hidden" name="csrf" value="{{.CSRF}}">
+      <label class="visually-hidden" for="combo">Shortcut, for example ctrl+opt+cmd+U</label>
+      <input type="text" id="combo" name="combo" class="input input-wide" value="{{.C.Hotkey}}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="ctrl+opt+cmd+U">
+      <button type="submit" class="btn hotkey-save">Save shortcut</button>
+      <button type="button" class="btn btn-primary" data-record hidden>Record shortcut</button>
+      <button type="submit" name="clear" value="1" class="btn btn-quiet"{{if not .C.Hotkey}} disabled{{end}}>Remove</button>
+    </form>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="start-title">
+  <div class="row">
+    <div>
+      <h2 id="start-title">Saved position</h2>
+      <p>Where the lens points every time it rises, and in Manual mode: {{.SavedPan}}, {{.SavedTilt}}. To change it, choose Manual on the <a href="/">Status page</a>, place the lens with the arrows beside the picture, then press Save position.</p>
+    </div>
+  </div>
+</section>
 {{end}}

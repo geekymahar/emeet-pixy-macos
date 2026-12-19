@@ -58,7 +58,8 @@ Choose how the camera behaves
   pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
   pixyctl shortcuts install  add "Camera up" and "Camera down" to Apple's
                              Shortcuts app, which makes them Siri phrases
-  A keyboard shortcut for stay-up is set on the dashboard's Settings page.
+  pixyctl hotkey KEYS|none   the keyboard shortcut for stay-up, for example
+                             ctrl+opt+cmd+U. Also set on the Settings page.
 
 Move the lens and tune the picture
   pixyctl park               Smart Parking: tilt the lens down now
@@ -209,6 +210,12 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return simple(sock, ipc.Request{Cmd: ipc.CmdMode, Arg: args[1]}, "mode: "+args[1], out, errOut)
+	case "hotkey":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "usage: pixyctl hotkey ctrl+opt+cmd+U   (or: pixyctl hotkey none)")
+			return 2
+		}
+		return simple(sock, ipc.Request{Cmd: ipc.CmdHotkey, Arg: args[1]}, "keyboard shortcut: "+args[1], out, errOut)
 	case "privacy", "tracking", "automation", "stay-up":
 		on, ok := onOff()
 		if !ok {

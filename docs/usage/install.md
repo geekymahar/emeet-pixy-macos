@@ -138,11 +138,15 @@ Lens down may still show part of the desk. If the last app used the camera in Au
 
 The older commands (`pixyctl park`, `wake`, `privacy`, `framing`, `automation`) still work and change the same switches.
 
-## Picture page
+## The live picture
 
-`http://pixy.localhost:8377/picture` has a live preview, the looks (Studio light, Brighter, Low light, Vivid, Soften) and a slider each for brightness, contrast, saturation and sharpness, plus backlight compensation on or off. A control you move is set by hand until you press Auto.
+The left side of the dashboard shows the camera's picture, and it stays there when you change between Status and Settings. Your browser asks for camera permission the first time. The picture does not pass through the service and is not stored.
 
-The preview is shown by your browser, which asks for camera permission the first time. The picture does not pass through the service and is not stored.
+- It runs only while the dashboard is the tab in front. While it runs the camera counts as in use, so the lens stays up. Change to another tab or press "Turn picture off" and the lens goes down after the delay.
+- In Privacy and Lens down mode there is no picture, because starting the camera would end those modes.
+- Mirror flips this picture only. Apps get the normal picture. The left and right arrows follow what you see.
+- Under the picture: the arrows and Save position (Manual mode only), the looks (Studio light, Brighter, Low light, Vivid, Soften) and a slider each for brightness, contrast, saturation and sharpness, plus backlight compensation. A control you move is set by hand until you press Auto.
+- In Automatic mode the camera steers the lens itself and does not report where it points, so no position is shown and there are no arrows. Choosing Manual moves the lens to your saved position.
 
 ## Dashboard address
 
@@ -160,7 +164,7 @@ scripts/install.sh --port 8400
 
 ## Keyboard shortcut
 
-In Settings, click the "Keyboard shortcut" box and press the keys you want, for example Control+Option+Command+U, then Save settings. Pressing it anywhere on the Mac switches "Lens stays up" on or off, silently: raise the lens before you turn your camera on in a meeting, and press again to let it go down afterwards. It works in Automatic and Manual mode. macOS asks for no permission for this. If another app already uses the combination, saving says so; choose a different one.
+In Settings, press "Record shortcut" and then the keys you want, for example Control+Option+Command+U. It is checked and saved at once. If macOS or another app already uses the combination, the page says so and you try other keys; a shortcut that only exists inside one app's menus cannot be detected. From Terminal: `pixyctl hotkey ctrl+opt+cmd+U`, or `pixyctl hotkey none`. Pressing the shortcut anywhere on the Mac switches "Lens stays up" on or off, silently: raise the lens before you turn your camera on in a meeting, and press again to let it go down afterwards. It works in Automatic and Manual mode. macOS asks for no permission for this.
 
 ## Siri shortcuts
 

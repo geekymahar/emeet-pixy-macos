@@ -278,6 +278,23 @@ Automated macOS tests on the installed service. No camera command was new in thi
 
 Not checked, and nobody but the owner can check them: pressing the keyboard shortcut (this session could not send key presses, so only the registration with macOS is confirmed, not that a press reaches the service); pressing "Add Shortcut" in the two windows; running a shortcut from the Shortcuts app or by Siri, which also needs "Allow Running Scripts" switched on; signing on a Mac that is not signed in to iCloud. The check that a request really comes from this Mac (`RemoteAddr`) is covered by the simulated test `TestOnlyThisMacIsAnswered` only: no request from another device can reach the listener to try it for real.
 
+## Session 13 (2026-12-19): one page with a lasting picture, Manual returns to the saved position, shortcut check
+
+| # | Test | Kind | Result |
+|---|---|---|---|
+| 109 | Manual mode returns to the saved position | real hardware | lens moved from tilt -20 to -10 with two presses, mode set to Automatic and back to Manual during a stream: position read back as the saved pan 10, tilt -20; log "manual mode: lens moved to the saved position" after the idle write. Run twice |
+| 110 | Keyboard shortcut pressed by the owner | real hardware | log shows three presses switching "Lens stays up" off, on, off; the lens parked 10 s after the last one |
+| 111 | Shortcut already used by macOS | automated macOS | Shift+Command+4 (the screenshot shortcut) refused from the Settings page and from `pixyctl hotkey` with "is already a macOS shortcut"; Control+Option+Command+Y accepted, then set back to U |
+| 112 | Recorder in the Settings page | automated macOS (key events sent by script inside the page) | one modifier refused with a hint; a combination without a letter prompts for one; a valid one is checked and saved without a Save button |
+| 113 | Status to Settings and back | automated macOS | the same video element stays in the page across the change and across form posts; address and title change; no sideways scroll at 375 px |
+| 114 | Page opened in Lens down mode | automated macOS | the page starts no camera stream and says why; the button to turn the picture on is hidden |
+
+Not checked: the live picture itself, the Mirror switch seen in a picture, and whether left and right now feel correct. The test browser blocks camera access, so only the refusal path ran. The left and right swap rests on the owner's report that the arrows were inverted in the unmirrored picture. A combination that only one app uses in its own menus is not detected by the shortcut check (macOS offers no list of those).
+
+Finding: the camera does not report where its tracking has moved the lens (it answers with the last position it was sent, as in test 27), so the page shows no lens position in Automatic mode.
+
+Finding: the lens staying up for three minutes before this session was the "raise on microphone" setting at work: an app held the PIXY microphone (the log shows idle, then parking 10 s after the hold ended). Not a fault of the 10 second rule.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -294,3 +311,4 @@ Not checked, and nobody but the owner can check them: pressing the keyboard shor
 12. The live preview in a real browser, and the looks and sliders seen in a picture (session 10).
 11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.
 14. The keyboard shortcut pressed for real, and the two Siri shortcuts run from the Shortcuts app and by voice (session 12).
+15. The live picture, Mirror, and left and right seen in a real browser (session 13).

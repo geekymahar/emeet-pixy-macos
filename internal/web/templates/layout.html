@@ -6,23 +6,135 @@
 <meta name="description" content="Status and controls for the EMEET PIXY webcam connected to this Mac.">
 <title>{{.Title}}: PIXY for macOS</title>
 <link rel="stylesheet" href="/static/app.css">
-{{if .AutoRefresh}}<noscript><meta http-equiv="refresh" content="5"></noscript>{{end}}
+{{if eq .Page "status"}}<noscript><meta http-equiv="refresh" content="5"></noscript>{{end}}
 </head>
 <body>
 <header class="bar">
   <div class="container">
     <a class="wordmark" href="/" aria-label="PIXY for macOS, status page">PIXY for macOS</a>
     <nav aria-label="Pages">
-      <a href="/"{{if eq .Page "status"}} aria-current="page"{{end}}>Status</a>
-      <a href="/picture"{{if eq .Page "picture"}} aria-current="page"{{end}}>Picture</a>
-      <a href="/settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
+      <a href="/" data-page="status"{{if eq .Page "status"}} aria-current="page"{{end}}>Status</a>
+      <a href="/settings" data-page="settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
     </nav>
   </div>
 </header>
 <main>
-  <div class="container stack">
-    {{if .Flash}}<p class="note {{if .FlashBad}}note-bad{{else}}note-ok{{end}}" role="status">{{.Flash}}</p>{{end}}
-    {{template "content" .}}
+  <div class="container shell">
+    <div class="camera">
+      <section class="panel" id="cam" aria-labelledby="cam-title">
+        <h2 id="cam-title" class="visually-hidden">Camera picture</h2>
+        <div class="preview">
+          <video id="video" autoplay playsinline muted hidden></video>
+          <p id="preview-empty">{{if .PreviewWhy}}{{.PreviewWhy}}{{else}}The picture needs JavaScript. Everything below works without it.{{end}}</p>
+        </div>
+      </section>
+
+      <div id="controls" class="stack" data-sig="{{.Sig}}" data-mirror="{{.C.MirrorPreview}}" data-preview-why="{{.PreviewWhy}}">
+        <section class="panel">
+          <div class="row">
+            <div>
+              <h2>Live picture</h2>
+              <p>Shown by your browser while this page is in front. It does not pass through the PIXY service, is not stored and does not leave this Mac. While it is on, the camera counts as in use, so the lens stays up.</p>
+            </div>
+            <form method="post" action="/action">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <button type="button" class="btn" data-preview-toggle hidden>Turn picture off</button>
+              <button type="submit" name="do" value="mirror-{{if .C.MirrorPreview}}off{{else}}on{{end}}" class="btn" aria-pressed="{{.C.MirrorPreview}}" title="Flips this picture only. Apps get the normal picture.">Mirror</button>
+            </form>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="lens-title">
+          <div class="lens">
+            <div class="lens-text">
+              <h2 id="lens-title">Lens position</h2>
+              {{if not .S.DeviceConnected}}<p>Connect the camera to place the lens.</p>
+              {{else if eq .S.Mode "auto"}}<p>In Automatic mode the camera steers the lens itself to follow your face. It does not report where the lens points, so no position is shown, and there is nothing to steer here. Choose Manual to place the lens yourself.</p>
+              {{else if .CanNudge}}<p>Each press turns the lens 5 degrees{{if .C.MirrorPreview}}, in the direction you see in the mirrored picture{{end}}. Save position makes this the place the lens returns to.</p>
+              {{else}}<p class="why">{{if eq .S.Mode "off"}}The arrows are off because the mode is Off.{{else if eq .S.Mode "privacy"}}The arrows are off in Privacy mode.{{else if eq .S.Mode "down"}}The arrows are off in Lens down mode.{{else}}The lens is down. It can be placed when it is up: turn the picture on, or choose Lens stays up.{{end}}</p>{{end}}
+              <p>Saved position: {{.SavedPan}}, {{.SavedTilt}}.</p>
+            </div>
+            {{if ne .S.Mode "auto"}}
+            <figure class="dials" aria-label="{{if .S.PositionKnown}}Lens points {{.PanWords}} and {{.TiltWords}}{{else}}Lens position not known{{end}}">
+              <div class="dial">
+                <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
+                  <path class="dial-arc" d="M 14.5 86.3 A 52 52 0 1 1 105.5 86.3" />
+                  <line class="dial-tick" x1="60" y1="8" x2="60" y2="16" />
+                  <circle class="dial-body" cx="60" cy="60" r="20" />
+                  {{if .S.PositionKnown}}<g transform="rotate({{.PanRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 46 14 L 74 14 Z" /><circle class="dial-eye" cx="60" cy="44" r="6" /></g>{{end}}
+                </svg>
+                <figcaption>From above<span>{{if .S.PositionKnown}}{{.PanWords}}{{else}}not known{{end}}</span></figcaption>
+              </div>
+              <div class="dial">
+                <svg viewBox="0 0 120 120" role="img" aria-hidden="true" focusable="false">
+                  <path class="dial-arc" d="M 60 8 A 52 52 0 0 1 60 112" />
+                  <line class="dial-tick" x1="104" y1="60" x2="112" y2="60" />
+                  <rect class="dial-body" x="40" y="74" width="40" height="34" rx="6" />
+                  <circle class="dial-body" cx="60" cy="60" r="20" />
+                  {{if .S.PositionKnown}}<g transform="rotate({{.TiltRot}} 60 60)"><path class="dial-beam" d="M 60 60 L 106 46 L 106 74 Z" /><circle class="dial-eye" cx="76" cy="60" r="6" /></g>{{end}}
+                </svg>
+                <figcaption>From the side<span>{{if .S.PositionKnown}}{{.TiltWords}}{{else}}not known{{end}}</span></figcaption>
+              </div>
+            </figure>
+            <form method="post" action="/action" class="joy" aria-label="Move the lens">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <div class="joy-pad">
+                <button type="submit" name="do" value="move-up" class="joy-btn joy-up" aria-label="Up"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
+                <button type="submit" name="do" value="move-left" class="joy-btn joy-left" aria-label="Left"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
+                <button type="submit" name="do" value="move-center" class="joy-btn joy-mid" aria-label="Centre"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4" /></svg></button>
+                <button type="submit" name="do" value="move-right" class="joy-btn joy-right" aria-label="Right"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg></button>
+                <button type="submit" name="do" value="move-down" class="joy-btn joy-down" aria-label="Down"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></button>
+              </div>
+              <button type="submit" name="do" value="save-position" class="btn"{{if not .CanNudge}} disabled{{end}}>Save position</button>
+            </form>
+            {{end}}
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="picture-title">
+          <div class="row row-stack">
+            <div>
+              <h2 id="picture-title">Picture</h2>
+              <p>{{if not .S.DeviceConnected}}Connect the camera to change the picture.{{else if not .S.Automation}}The mode is Off, so nothing here is sent to the camera.{{else}}Set inside the camera, so every app gets the same picture. The looks can be combined.{{end}}</p>
+            </div>
+            <form method="post" action="/action">
+              <input type="hidden" name="csrf" value="{{.CSRF}}">
+              {{range .Looks}}<button type="submit" name="do" value="{{.Key}}-{{if .On}}off{{else}}on{{end}}" class="btn" aria-pressed="{{.On}}"{{if not $.CanPicture}} disabled{{end}}>{{.Label}}</button>
+              {{end}}
+            </form>
+          </div>
+          {{range .Controls}}
+          <form method="post" action="/picture" class="slider">
+            <input type="hidden" name="csrf" value="{{$.CSRF}}">
+            <input type="hidden" name="set" value="{{.Name}}">
+            <label for="c-{{.Name}}" title="{{.Help}}">{{.Label}}</label>
+            {{if .Toggle}}
+            <div class="slider-ctl">
+              <button type="submit" name="value" value="{{.Max}}" class="btn" aria-pressed="{{eq .Value .Max}}"{{if not $.CanPicture}} disabled{{end}}>On</button>
+              <button type="submit" name="value" value="{{.Min}}" class="btn" aria-pressed="{{eq .Value .Min}}"{{if not $.CanPicture}} disabled{{end}}>Off</button>
+            </div>
+            {{else}}
+            <div class="slider-ctl">
+              <input type="range" id="c-{{.Name}}" name="value" min="{{.Min}}" max="{{.Max}}" value="{{.Value}}"{{if not $.CanPicture}} disabled{{end}}>
+              <output for="c-{{.Name}}">{{.Value}}</output>
+              <button type="submit" class="btn slider-apply"{{if not $.CanPicture}} disabled{{end}}>Apply</button>
+            </div>
+            {{end}}
+            <div class="slider-mode">
+              <span>{{if .Manual}}by hand{{else}}auto{{end}}</span>
+              <button type="submit" name="auto" value="{{.Name}}" class="btn btn-quiet"{{if or (not $.CanPicture) (not .Manual)}} disabled{{end}}>Auto</button>
+            </div>
+          </form>
+          {{end}}
+        </section>
+      </div>
+    </div>
+
+    <div id="view" class="stack" data-page="{{.Page}}" data-title="{{.Title}}: PIXY for macOS">
+      <p id="lost" class="note note-bad" role="alert" hidden>The service is not answering. This page updates when it is back.</p>
+      {{if .Flash}}<p class="note {{if .FlashBad}}note-bad{{else}}note-ok{{end}}" role="status" data-flash>{{.Flash}}</p>{{end}}
+      {{template "content" .}}
+    </div>
   </div>
 </main>
 <footer>
@@ -31,8 +143,6 @@
     <span>Served to this Mac only. Other devices on your network cannot open it, and it loads nothing from the internet.</span>
   </div>
 </footer>
-{{if .AutoRefresh}}<script src="/static/app.js" defer></script>{{end}}
-{{if .Script}}<script src="/static/picture.js" defer></script>{{end}}
-{{if .SettingsScript}}<script src="/static/settings.js" defer></script>{{end}}
+<script src="/static/app.js" defer></script>
 </body>
 </html>{{end}}
