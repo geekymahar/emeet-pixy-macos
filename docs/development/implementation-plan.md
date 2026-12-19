@@ -98,6 +98,7 @@ Loopback only (listener and a peer-address check), no sign-in since session 12, 
 | 4i More camera settings | Focus, exposure and white balance locks, on-screen display, tracking target, gesture types 0, 1 and 3 (More tab, `pixyctl extra`) | Set and read back on hardware (session 19). Effect on the picture not seen by a person |
 | 4j Manual starts at a chosen position | Setting `manual_position`, Settings page buttons, `pixyctl position manual` | Done; tested on hardware (session 21) except park and wake with the choice set |
 | 4k Follow the camera's own mode change; live meters | `SyncFromCamera` every 2 s while an app uses the camera; Meters panel on the picture | Mode follow tested on hardware (session 22); meters tested on a drawn picture only |
+| 4l Smooth arrows, finished look | 1 degree steps, press and hold, see-through meters, glass bar, lens mark, mode icons, viewfinder frame | Steps tested on hardware (session 24); look checked in the test browser only |
 | 5 Quality and security | Hardware acceptance, benchmarks, privacy and history scans | No critical issue open | not started |
 | 6 Release preparation | Binaries, checksums, docs, release notes | Release candidate ready | not started |
 | 7 Publication | Final audit, owner approval, publish | Owner says yes | not started |

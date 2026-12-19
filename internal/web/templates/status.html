@@ -1,6 +1,7 @@
 {{define "content"}}
 <section class="panel reading" aria-labelledby="reading-title">
   <div class="reading-now">
+    <span class="lens-orb" data-tone="{{.Tone}}" data-live="{{.InUse}}" aria-hidden="true"></span>
     <h1 id="reading-title">Right now</h1>
     <p class="reading-value" data-tone="{{.Tone}}">{{.Headline}}</p>
     <p class="reading-note">{{.Note}}</p>
@@ -22,6 +23,7 @@
   <form method="post" action="/action" class="modes">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
     {{range .Modes}}<button type="submit" name="do" value="mode-{{.Key}}" class="mode" aria-pressed="{{.On}}"{{if not .Can}} disabled{{end}}>
+      <span class="mode-icon">{{template "icon" .Key}}</span>
       <span class="mode-name">{{.Name}}</span>
       <span class="mode-what">{{.What}}</span>
       <span class="mode-mic">{{.Mic}}</span>

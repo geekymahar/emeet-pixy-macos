@@ -11,7 +11,7 @@
 <body>
 <header class="bar">
   <div class="container">
-    <a class="wordmark" href="/" aria-label="PIXY for macOS, status page">PIXY for macOS</a>
+    <a class="wordmark" href="/" aria-label="PIXY for macOS, status page"><span class="mark" aria-hidden="true"></span>PIXY for macOS</a>
     <nav aria-label="Pages">
       <a href="/" data-page="status"{{if eq .Page "status"}} aria-current="page"{{end}}>Status</a>
       <a href="/settings" data-page="settings"{{if eq .Page "settings"}} aria-current="page"{{end}}>Settings</a>
@@ -201,3 +201,4 @@
 <script src="/static/app.js" defer></script>
 </body>
 </html>{{end}}
+{{define "icon"}}<svg viewBox="0 0 24 24" aria-hidden="true">{{if eq . "auto"}}<path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/><circle cx="12" cy="11" r="3"/><path d="M7.5 17c1-2 2.6-3 4.5-3s3.5 1 4.5 3"/>{{else if eq . "manual"}}<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>{{else if eq . "down"}}<path d="M12 4v11m0 0-4-4m4 4 4-4M5 20h14"/>{{else if eq . "privacy"}}<path d="M3 12s3.5-6 9-6 9 6 9 6-3.5 6-9 6-9-6-9-6Z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 4l16 16"/>{{else}}<path d="M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0"/>{{end}}</svg>{{end}}

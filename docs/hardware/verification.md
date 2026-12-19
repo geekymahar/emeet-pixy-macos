@@ -453,6 +453,19 @@ Real hardware in Manual mode, through the test browser. Yogesh is the owner's ow
 
 Not tested: Safari and Firefox.
 
+## Session 24 (2026-12-19): 1 degree arrow steps with press and hold
+
+Real hardware, Manual mode, through the test browser with simulated pointer presses. The lens was put back at the owner's saved position (pan 10, tilt -10) afterwards.
+
+| # | Check | Result |
+|---|---|---|
+| 176 | `pixyctl move right` three times, left three times, down, up | Pass: each press moved exactly 1 degree and the camera reported it |
+| 177 | One press on the page | Pass: one request, 1 degree, no double step from the click that follows |
+| 178 | Holding right for 2 s | Pass: 17 requests, the lens went from 6 to 22 degrees (about 8 degrees a second); the map dot followed; stopped at release |
+| 179 | Held arrows answer with a short JSON reply instead of a page | Pass: a full page took 500 to 750 ms, the short reply about 100 ms |
+
+Not tested: a real mouse or finger hold (the presses were simulated events); whether 8 degrees a second feels smooth to the owner; touch screens; the 1 degree step on the end stops.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

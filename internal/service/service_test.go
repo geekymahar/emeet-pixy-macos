@@ -569,7 +569,7 @@ func TestNudgeMovesInStepsAndStaysInLimits(t *testing.T) {
 	if p, _ := cam.Position(); p != (Position{Pan: NudgeStep, Tilt: -NudgeStep}) {
 		t.Fatalf("position = %+v", p)
 	}
-	for i := 0; i < 60; i++ {
+	for i := 0; i < 400; i++ {
 		_ = s.Nudge(1, -1)
 	}
 	p, _ := cam.Position()
