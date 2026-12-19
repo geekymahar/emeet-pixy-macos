@@ -524,9 +524,32 @@ int pixy_feature_get(int feature, uint8_t *value) {
     return PIXY_ERR_ARG;
 }
 
+// A set command of the camera's newer framing: the 4-byte head, then
+// 00 <n> 00 <n>, then n payload bytes. Found on real hardware (verification
+// session 18): the heads upstream documents for these two settings do
+// nothing on the tested camera, the ones below change the setting.
+static int hidSetV2(const uint8_t head[4], const uint8_t *payload, uint8_t n) {
+    Hid h;
+    int rc = hidOpen(&h);
+    if (rc != PIXY_OK) return rc;
+    uint8_t report[16] = {head[0], head[1], head[2], head[3], 0x00, n, 0x00, n};
+    memcpy(report + 8, payload, n > 8 ? 8 : n);
+    rc = hidSend(&h, report, (size_t)8 + n);
+    hidClose(&h);
+    return rc;
+}
+
 int pixy_feature_set(int feature, uint8_t value) {
-    if (feature == PIXY_FEAT_GESTURE && value <= 1) return hidConfig(0x04, value);
-    if (feature == PIXY_FEAT_AUDIO && value >= 1 && value <= 3) return hidConfig(0x05, value);
+    if (feature == PIXY_FEAT_GESTURE && value <= 1) {
+        // Gesture type 2 is the one the documented query reads.
+        const uint8_t head[4] = {0x09, 0x04, 0x02, 0x00};
+        const uint8_t payload[2] = {0x02, value};
+        return hidSetV2(head, payload, 2);
+    }
+    if (feature == PIXY_FEAT_AUDIO && value >= 1 && value <= 3) {
+        const uint8_t head[4] = {0x09, 0x05, 0x00, 0x03};
+        return hidSetV2(head, &value, 1);
+    }
     return PIXY_ERR_ARG;
 }
 

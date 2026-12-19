@@ -364,6 +364,22 @@ Changes made because of these results: a value the camera keeps is now reported 
 
 Not tested: any of this while an app shows the picture (exposure and flicker may only change then); what any setting does to the picture; the give at the end of the lens's travel (it would need many moves to the limit); a replug.
 
+## Session 18 (2026-12-19): gesture and audio switches, with commands not in upstream's notes
+
+Real hardware. The owner lifted the "documented commands only" rule for this work. A scratch tool sent single commands and printed every answer; it refused device 0, device 1 category 0 and devices 6 and up.
+
+| # | Check | Result |
+|---|---|---|
+| 145 | Audio mode set with `09 05 00 03 00 01 00 01 03`, then read | Pass: read 3 (original); set back to 2 (live) |
+| 146 | Gesture type 2 set with `09 04 02 00 00 02 00 02 02 00`, then read | Pass: read off; set back to on |
+| 147 | The same through `pixyctl gesture off|on` and `pixyctl audio noise-cancelling|original|live` in Manual mode | Pass, five of five, each read back by the service |
+| 148 | A set without a value | Audio: refused with status 40, setting unchanged |
+| 149 | Microphone after the tests, Manual mode, 2 s level measurement by the probe | Signal present (peak -37.7 dBFS) |
+
+Found on the way, and not good: eight probe queries taken from upstream's table were set commands on this camera (see `protocol.md`). They are removed from the probe. The auto-privacy delay and meter mode read 0 afterwards; what they were before is not known.
+
+Not tested: what gesture types 0 to 4 are; any of the other heads that answered; whether the auto-privacy delay of 0 changes how the camera behaves.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -385,5 +401,6 @@ Not tested: any of this while an app shows the picture (exposure and flicker may
 17. Which picture sizes the browser gets from the camera at 1080p and 4K, and how smooth 4K is (session 14).
 18. The controls of session 15 seen in a picture by a person; whether they survive a new stream and a replug.
 19. Exposure and the flicker filter: do they change while an app shows the picture (tests 135, 136)?
-20. Gesture switch and audio mode: the upstream commands do not change this camera (tests 139, 140). The gesture answer carries two bytes, which may mean a gesture type and a state; no documented command for that is known, so nothing else was sent.
+20. Gesture switch and audio mode work since session 18. Open: which gesture each of the five types is; the switch only changes type 2.
+22. The auto-privacy delay reads 0 and its earlier value is unknown (session 18). Watch whether the camera still enters its privacy mode by itself.
 21. A reset of gain leaves the camera's value in place (test 138).

@@ -57,12 +57,18 @@ Two more settings use the same report family (same upstream source, sections "In
 
 | Operation | Bytes |
 |---|---|
-| Set gesture control | `09 04 01 00 00 01 00 01 <0 off, 1 on>`, wait 200 ms, then `09 04 01 04` |
+| Set gesture control | `09 04 02 00 00 02 00 02 02 <0 off, 1 on>` (gesture type 2). Source: found on hardware, session 18. Upstream's `09 04 01 00 …` does nothing on the tested camera |
 | Read gesture control | `09 04 02 01 00 01 00 01 02` |
-| Set audio mode | `09 05 01 00 00 01 00 01 <1 noise cancelling, 2 live, 3 original>`, wait 200 ms, then `09 05 01 05` |
+| Set audio mode | `09 05 00 03 00 01 00 01 <1 noise cancelling, 2 live, 3 original>`. Source: found on hardware, session 18. Upstream's `09 05 01 00 …` does nothing on the tested camera |
 | Read audio mode | `09 05 00 04` |
 
-On the tested camera the two set commands above are accepted and change nothing (verification tests 139 and 140). They are kept as documented upstream; the tool reads the setting back and reports a failure.
+### What session 18 found about the framing
+
+- A command is the 4-byte head, then `00 <n> 00 <n>`, then n payload bytes. The answer echoes the head; a set answers with a status as its last payload byte: `20` accepted, `40` refused.
+- Upstream's table of "official" heads (`docs/hid-protocol-official-map.md`, taken from the EMEET STUDIO program) is one row out against the tested camera: the head it lists for a command belongs to the command of the row before. Checked on hardware for: mode read (`09 01 01 01`), audio read (`09 05 00 04`), audio set (`09 05 00 03`), gesture read (`09 04 02 01`), gesture set (`09 04 02 00`).
+- So a head that table calls a GET can be a SET. The probe had sent eight such heads without a payload since phase 1. Four of them were answered `20`: `09 02 01 00` (by the shifted table: set auto-privacy delay), `09 05 00 02` (set microphone switch), `09 04 00 03` (set meter mode), `09 02 02 00` (set light switch). What a set without a value does is not known; an audio set without a value was refused with `40`. Afterwards the auto-privacy delay and meter mode read 0, their earlier values are not known, and the microphone still gave a signal.
+- Heads that answered a read with a value (meaning not decoded): focus mode `09 04 00 02`, meter mode `09 04 00 04`, on-screen display `09 04 00 06`, picture flip `09 04 00 07`, white balance lock `09 04 00 0a`, exposure lock `09 04 00 0c`, focus lock `09 04 00 0e`, tracking target `09 04 01 01`, auto-privacy delay `09 02 01 01`. Gesture types 0 to 4 each answer; types 1, 2 and 3 were on.
+- Not to be sent: anything on device 0 (reboot, power), device 1 category 0 (serial number, version writes, factory reset), devices 6 and up (network, firmware upgrade, storage).
 
 In an answer, byte 7 is the payload length and the value is the last payload byte (from byte 8). On the tested camera the audio answer carries one byte and the gesture answer two. Other values are refused before anything is sent. After a write the service reads the setting back and reports a failure if it did not change.
 

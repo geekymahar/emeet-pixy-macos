@@ -126,20 +126,15 @@ typedef struct {
     const char *note;
 } Query;
 
-// Read-only queries. Heads are from upstream's verified code or the official
-// command table. The serial-number head (09 01 00 04) is deliberately absent.
+// Read-only queries, each seen to answer with a value on real hardware.
+// Eight more heads from upstream's "official" table were here until
+// verification session 18 showed that table is one row out against the
+// tested camera: a head listed as a GET can be the SET of the row before.
+// They are removed. The serial-number head is deliberately absent.
 static const Query kQueries[] = {
-    {"mode", {0x09, 0x01, 0x01, 0x01}, 4, false, "camera mode, upstream empirical query (byte 8: 0 idle, 1 tracking, 2 privacy)"},
-    {"devmode", {0x09, 0x02, 0x01, 0x00}, 4, true, "official GET_DEVICE_MODE"},
+    {"mode", {0x09, 0x01, 0x01, 0x01}, 4, false, "camera mode (byte 8: 0 idle, 1 tracking, 2 privacy)"},
     {"audio", {0x09, 0x05, 0x00, 0x04}, 4, false, "audio mode (byte 8: 1 noise cancel, 2 live, 3 original)"},
-    {"gesture", {0x09, 0x04, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, 0x02}, 9, false, "gesture control"},
-    {"motorpos", {0x09, 0x03, 0x01, 0x02}, 4, true, "official GET_MOTOR_POS (pan/tilt/zoom f32)"},
-    {"motorpos63", {0x09, 0x63, 0x01, 0x02}, 4, true, "GET_MOTOR_POS via motor-MCU routing"},
-    {"track", {0x09, 0x04, 0x01, 0x02}, 4, true, "official GET_TARGET_TRACK"},
-    {"ver", {0x09, 0x01, 0x00, 0x05}, 4, true, "official GET_VER (firmware, u16)"},
-    {"devver", {0x09, 0x01, 0x00, 0x0f}, 4, true, "official GET_DEVICE_VER (u16)"},
-    {"funcsta", {0x09, 0x01, 0x00, 0x0d}, 4, true, "official GET_FUNC_STA (capability bits, u32)"},
-    {"micmute", {0x09, 0x05, 0x00, 0x08}, 4, true, "official GET_MIC_MUTE_STA"},
+    {"gesture", {0x09, 0x04, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, 0x02}, 9, false, "gesture type 2 (byte 9: 0 off, 1 on)"},
 };
 static const size_t kQueryCount = sizeof(kQueries) / sizeof(kQueries[0]);
 

@@ -206,4 +206,4 @@ Adjust on the picture also has the camera's other controls: zoom (100 to 150, wh
 
 At the bottom of Adjust, in the menu bar menu, and as `pixyctl gesture on|off` and `pixyctl audio noise-cancelling|live|original`. Gestures are the camera's own; the tool only switches them on or off. The microphone sound mode is how the camera processes its microphone for every app. Both are off limits in Privacy mode and when the mode is Off.
 
-On the tested camera the two switches do not work yet: the camera accepts the command and keeps its setting, and the tool reports that. Reading the current setting works.
+The gesture switch changes one of the camera's five gesture types (type 2); which gesture that is has not been identified yet.
