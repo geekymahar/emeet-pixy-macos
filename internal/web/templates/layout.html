@@ -67,6 +67,7 @@
             </div>
             <form method="post" action="/action" class="joy" aria-label="Move the lens">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
+              <div class="lens-map" data-pan="{{.S.PanDegrees}}" data-tilt="{{.S.TiltDegrees}}" data-pan-max="{{.PanMax}}" data-tilt-min="{{.TiltMin}}" data-tilt-max="{{.TiltMax}}" aria-hidden="true" hidden><span class="lens-dot"></span></div>
               <div class="joy-pad">
                 <button type="submit" name="do" value="move-up" class="joy-btn joy-up" aria-label="Up"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></button>
                 <button type="submit" name="do" value="move-left" class="joy-btn joy-left" aria-label="Left"{{if not .CanNudge}} disabled{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg></button>
@@ -79,13 +80,20 @@
             {{end}}
 
             <div class="cam-adjust" id="adjust" aria-label="Picture settings">
-              <form method="post" action="/action" class="cam-looks">
+              <div class="cam-tabs" role="group" aria-label="Kind of setting" hidden>
+                <button type="button" class="btn" data-tab="looks">Looks</button>
+                <button type="button" class="btn" data-tab="light">Light</button>
+                <button type="button" class="btn" data-tab="colour">Colour</button>
+                <button type="button" class="btn" data-tab="lens">Lens</button>
+                {{if or .S.Gesture .S.AudioMode}}<button type="button" class="btn" data-tab="more">More</button>{{end}}
+              </div>
+              <form method="post" action="/action" class="cam-looks" data-group="looks">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
                 {{range .Looks}}<button type="submit" name="do" value="{{.Key}}-{{if .On}}off{{else}}on{{end}}" class="btn" aria-pressed="{{.On}}"{{if not $.CanPicture}} disabled{{end}}>{{.Label}}</button>
                 {{end}}
               </form>
               {{range .Controls}}
-              <form method="post" action="/picture" class="slider">
+              <form method="post" action="/picture" class="slider" data-group="{{.Group}}">
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="set" value="{{.Name}}">
                 <label for="c-{{.Name}}" title="{{.Help}}">{{.Label}}</label>
@@ -113,7 +121,7 @@
               </form>
               {{end}}
               {{if or .S.Gesture .S.AudioMode}}
-              <form method="post" action="/action" class="cam-feat">
+              <form method="post" action="/action" class="cam-feat" data-group="more">
                 <input type="hidden" name="csrf" value="{{.CSRF}}">
                 {{if .S.Gesture}}
                 <span title="The camera's own hand gestures. This tool only switches them on or off.">Hand gestures</span>
@@ -141,7 +149,7 @@
 
     <div id="view" class="stack" data-page="{{.Page}}" data-title="{{.Title}}: PIXY for macOS">
       <p id="lost" class="note note-bad" role="alert" hidden>The service is not answering. This page updates when it is back.</p>
-      {{if .Flash}}<p class="note {{if .FlashBad}}note-bad{{else}}note-ok{{end}}" role="status" data-flash>{{.Flash}}</p>{{end}}
+      {{if .Flash}}<p class="note {{if .FlashBad}}note-bad{{else}}note-ok{{end}}" role="status" data-flash>{{if not .FlashBad}}<svg class="note-tick" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3.2 3.2L13 5" /></svg>{{end}}{{.Flash}}</p>{{end}}
       {{template "content" .}}
     </div>
   </div>

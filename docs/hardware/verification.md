@@ -326,6 +326,19 @@ Picture quality is what the dashboard page asks the browser for (720p, 1080p or 
 
 **Not tested: writing any of these.** The camera was in the Privacy mode the owner had chosen for the whole session, and this project does not write to a camera in Privacy mode to try things out. No zoom, focus, exposure, white balance, gain, hue, gamma, flicker, gesture or audio write has been sent yet. Until that is done these features are built but unverified.
 
+## Session 16 (2026-12-19): dashboard motion and grouping
+
+Automated macOS tests only, in the test browser. Nothing was sent to the camera, which stayed in the owner's Privacy mode.
+
+| # | Check | Result |
+|---|---|---|
+| 127 | Adjust opens from its button and shows one tab at a time | Pass: Looks 1 group, Light 7 controls, Lens 4 (Sharpness, Zoom, Auto focus, Focus); the origin was set from the button |
+| 128 | Status to Settings and back with the page transition | Pass: the same video element stays, direction 1 then -1, the transition finishes |
+| 129 | A pressed control shows it is busy, a success shows the tick | Pass with Mirror, switched and switched back |
+| 130 | No sideways scroll at 1600 px | Pass |
+
+Not tested: the lens map, the give at the end of the lens's travel, the mode pick and the refusal shake (they need Manual mode or a refused request); Safari and Firefox, where the page transition falls back to a plain swap if the browser lacks it; how the motion feels to a person.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

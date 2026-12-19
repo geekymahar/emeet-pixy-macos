@@ -41,6 +41,7 @@
     var nv = next.getElementById("view");
     var nc = next.getElementById("controls");
     if (!nv || !nc) { return false; }
+    var was = { badge: text(".cam-badge"), mode: picked(), lens: lensAt() };
     if (what.view) {
       part("view").replaceWith(doc.adoptNode(nv));
       doc.title = part("view").getAttribute("data-title") || doc.title;
@@ -58,8 +59,54 @@
       if (note && part("camnote")) { part("camnote").replaceWith(doc.adoptNode(note)); }
     } else { part("controls").setAttribute("data-sig", nc.getAttribute("data-sig")); }
     refocus(key);
+    placeLens(was.lens);
+    // Motion for what actually changed, and nothing for a plain refresh.
+    var badge = doc.querySelector(".cam-badge");
+    if (badge && was.badge && text(".cam-badge") !== was.badge) { badge.classList.add("is-changed"); }
+    var tile = doc.querySelector(".mode[aria-pressed=\"true\"]");
+    if (tile && was.mode && picked() !== was.mode) { tile.classList.add("is-picked"); }
+    if (what.nav) { part("view").classList.add("is-entering"); }
+    if (what.moved && badge && text(".cam-badge") === was.badge) {
+      var pad = doc.querySelector(".joy-pad");
+      if (pad) { pad.classList.add("band-" + what.moved); }
+    }
     after();
     return true;
+  }
+
+  // The lens map: the dot starts where the old one was and glides to the new place.
+  function lensAt() {
+    var dot = doc.querySelector(".lens-dot");
+    return dot ? { x: dot.style.getPropertyValue("--x"), y: dot.style.getPropertyValue("--y") } : null;
+  }
+  function placeLens(from) {
+    var map = doc.querySelector(".lens-map");
+    if (!map) { return; }
+    var dot = map.querySelector(".lens-dot");
+    var n = function (k) { return Number(map.getAttribute(k)); };
+    var unit = function (v) { return String(Math.min(1, Math.max(0, v))); };
+    var x = unit((n("data-pan") + n("data-pan-max")) / (2 * n("data-pan-max")));
+    var y = unit((n("data-tilt-max") - n("data-tilt")) / (n("data-tilt-max") - n("data-tilt-min")));
+    map.hidden = false;
+    if (from && from.x) {
+      dot.style.setProperty("--x", from.x);
+      dot.style.setProperty("--y", from.y);
+      void dot.offsetWidth; // start the glide from the old place
+    }
+    dot.style.setProperty("--x", x);
+    dot.style.setProperty("--y", y);
+  }
+
+  function text(sel) { var n = doc.querySelector(sel); return n ? n.textContent : ""; }
+  function picked() { var n = doc.querySelector(".mode[aria-pressed=\"true\"]"); return n ? n.value : ""; }
+
+  // Runs a page change inside a view transition where the browser has them.
+  var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)");
+  function change(fn) {
+    if (doc.startViewTransition && !doc.hidden && !(calm && calm.matches)) {
+      try { doc.startViewTransition(fn).ready.catch(function () { /* skipped by a newer one */ }); return; } catch (e) { /* fall through */ }
+    }
+    fn();
   }
 
   var flashTimer = 0;
@@ -67,7 +114,10 @@
     window.clearTimeout(flashTimer);
     if (doc.querySelector("[data-flash]")) {
       flashTimer = window.setTimeout(function () {
-        doc.querySelectorAll("[data-flash]").forEach(function (n) { n.hidden = true; });
+        doc.querySelectorAll("[data-flash]").forEach(function (n) {
+          n.classList.add("is-leaving");
+          window.setTimeout(function () { n.hidden = true; }, 240);
+        });
       }, 6500);
     }
     var rec = doc.querySelector("[data-record]");
@@ -87,6 +137,13 @@
     return fetch(url, { credentials: "same-origin", cache: "no-store" })
       .then(function (r) { return r.text(); })
       .then(function (html) {
+        if (what.nav) {
+          var probe = new DOMParser().parseFromString(html, "text/html");
+          if (!probe.getElementById("view") || !probe.getElementById("controls")) { window.location.assign(url); return; }
+          if (push) { window.history.pushState(null, "", url); }
+          change(function () { swap(html, what); if (push) { window.scrollTo(0, 0); } });
+          return;
+        }
         if (!swap(html, what)) { window.location.assign(url); return; }
         if (push) { window.history.pushState(null, "", url); window.scrollTo(0, 0); }
       })
@@ -103,9 +160,17 @@
     var url = new URL(a.href, window.location.href);
     if (url.origin !== window.location.origin || !isPage(url.pathname)) { return; }
     e.preventDefault();
-    if (url.pathname !== here()) { get(url.pathname, { view: true }, true); }
+    if (url.pathname !== here()) { go(url.pathname, true); }
   });
-  window.addEventListener("popstate", function () { get(here(), { view: true }, false); });
+  window.addEventListener("popstate", function () { go(here(), false); });
+
+  // The page column arrives from the side its link is on: Settings from the right, Status from the left.
+  var shown = here();
+  function go(path, push) {
+    doc.documentElement.style.setProperty("--nav-dir", path === "/settings" && shown !== "/settings" ? "1" : "-1");
+    shown = path;
+    get(path, { view: true, nav: true }, push);
+  }
 
   doc.addEventListener("submit", function (e) {
     var form = e.target;
@@ -119,6 +184,10 @@
       body.append(by.name, by.value);
       if (by.name === "auto") { body.delete("value"); }
     }
+    // The pressed control answers at once; the page follows when the camera has.
+    var moved = by && by.name === "do" && /^move-(left|right|up|down)$/.test(by.value) ? by.value.slice(5) : "";
+    if (by) { by.classList.add("is-busy"); by.setAttribute("aria-busy", "true"); }
+    var idle = function () { if (by) { by.classList.remove("is-busy"); by.removeAttribute("aria-busy"); } };
     busy++;
     fetch(form.getAttribute("action"), { method: "POST", body: body, credentials: "same-origin" })
       .then(function (r) {
@@ -126,12 +195,12 @@
           var html = (r.headers.get("Content-Type") || "").indexOf("text/html") === 0;
           if (!html) { say(text.trim() || "The request was refused."); return; }
           var path = new URL(r.url).pathname;
-          swap(text, { view: true });
+          swap(text, { view: true, moved: moved });
           if (isPage(path) && path !== here()) { window.history.pushState(null, "", path); }
         });
       })
       .catch(function () { say("The service is not answering. This page updates when it is back."); })
-      .then(function () { busy--; });
+      .then(function () { busy--; idle(); });
   });
 
   // Sliders: show the number while dragging, send it on release.
@@ -251,12 +320,20 @@
   }
 
   function paint() {
+    if (!lensAt() || !lensAt().x) { placeLens(null); }
     var reason = why();
     cam.classList.toggle("is-mirrored", part("controls").getAttribute("data-mirror") === "true");
     var adjust = doc.querySelector("[data-adjust]");
     if (adjust) {
       adjust.hidden = false;
       adjust.setAttribute("aria-pressed", String(cam.classList.contains("is-adjusting")));
+    }
+    var tabs = doc.querySelector(".cam-tabs");
+    if (tabs) {
+      tabs.hidden = false;
+      var cur = cam.getAttribute("data-tab");
+      if (!cur || !tabs.querySelector("[data-tab=\"" + cur + "\"]")) { cur = "looks"; cam.setAttribute("data-tab", cur); }
+      tabs.querySelectorAll("[data-tab]").forEach(function (t) { t.setAttribute("aria-pressed", String(t.getAttribute("data-tab") === cur)); });
     }
     var button = doc.querySelector("[data-preview-toggle]");
     if (button) {
@@ -292,7 +369,19 @@
   });
   // The picture settings open over the picture and stay open across updates.
   doc.addEventListener("click", function (e) {
-    if (!e.target.closest || !e.target.closest("[data-adjust]")) { return; }
+    var tab = e.target.closest && e.target.closest("button[data-tab]");
+    if (tab) { cam.setAttribute("data-tab", tab.getAttribute("data-tab")); paint(); return; }
+    var opener = e.target.closest && e.target.closest("[data-adjust]");
+    if (!opener) { return; }
+    // Origin awareness: the panel grows from the button that opens it.
+    var panel = part("adjust");
+    if (panel) {
+      var b = opener.getBoundingClientRect();
+      var p = panel.getBoundingClientRect();
+      // The panel is drawn at 94% while closed; its box is close enough to place the origin.
+      cam.style.setProperty("--from-x", Math.round(b.left + b.width / 2 - p.left) + "px");
+      cam.style.setProperty("--from-y", Math.round(b.top + b.height / 2 - p.top) + "px");
+    }
     cam.classList.toggle("is-adjusting");
     paint();
   });

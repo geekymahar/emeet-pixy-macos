@@ -450,6 +450,8 @@ func (s *Server) base(id, title, page string) map[string]any {
 		// values, tilt turns the side view upwards for positive values.
 		"PanRot": st.PanDegrees, "TiltRot": -st.TiltDegrees,
 		"PanWords": panWords(st.PanDegrees), "TiltWords": tiltWords(st.TiltDegrees),
+		// The small map beside the arrows: where the lens is inside its travel.
+		"PanMax": config.PanLimit, "TiltMin": config.OperatingTiltMin, "TiltMax": config.OperatingTiltMax,
 	}
 	// The badge on the picture says in a few words what the lens is doing.
 	// "AI tracking" is the camera's own face tracking; this software only
@@ -778,6 +780,7 @@ type pictureView struct {
 	Default           int32
 	Manual, Toggle    bool
 	Reset             string   // text of the button that hands the control back
+	Group             string   // the Adjust tab it belongs to: light, colour or lens
 	Choices           []choice // named values, for a control that is a short list
 }
 
@@ -806,6 +809,14 @@ var pictureLabels = map[string][2]string{
 	"flicker":            {"Flicker filter", "Match your mains frequency to remove flicker from room lights: 50 Hz in Europe, India and most of Asia, 60 Hz in the Americas."},
 }
 
+// pictureGroups sorts the controls into the tabs of the Adjust panel, so
+// that a handful are on screen at a time instead of sixteen.
+var pictureGroups = map[string]string{
+	"brightness": "light", "contrast": "light", "backlight": "light", "exposure-auto": "light", "exposure": "light", "gain": "light", "flicker": "light",
+	"saturation": "colour", "white-balance-auto": "colour", "white-balance": "colour", "hue": "colour", "gamma": "colour",
+	"zoom": "lens", "focus-auto": "lens", "focus": "lens", "sharpness": "lens",
+}
+
 func (s *Server) pictureViews() []pictureView {
 	var out []pictureView
 	for _, c := range s.backend.Do(ipc.Request{Cmd: ipc.CmdPicture}).Picture {
@@ -813,6 +824,7 @@ func (s *Server) pictureViews() []pictureView {
 		v := pictureView{Name: c.Name, Label: l[0], Help: l[1], Min: c.Min, Max: c.Max,
 			Value: c.Target, Default: c.Default, Manual: c.Manual, Toggle: c.Max-c.Min == 1, Reset: "Auto"}
 		id := picture.ID(c.Name)
+		v.Group = pictureGroups[c.Name]
 		if id > picture.Backlight && picture.Governor(id) == 0 {
 			v.Reset = "Reset" // back to the camera's default; there is no look behind it
 		}

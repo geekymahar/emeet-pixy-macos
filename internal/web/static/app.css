@@ -201,8 +201,20 @@ kbd { font-family: var(--font-outlier); font-size: var(--text-sm); padding: var(
 .js #controls .btn:hover, .js #controls .joy-btn:hover { background: var(--color-paper-3); }
 .js #controls .btn[aria-pressed="true"] { background: var(--color-accent-soft); }
 .js #controls .btn:disabled, .js #controls .joy-btn:disabled { background: var(--color-paper-2); }
-.js .cam-adjust { display: none; left: var(--space-sm); bottom: var(--space-sm); top: calc(var(--space-sm) + var(--control) + var(--space-sm)); width: min(24rem, calc(100% - 12rem)); align-content: start; overflow-y: auto; padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow), 0 8px 24px var(--color-shadow); }
-.js .is-adjusting .cam-adjust { display: grid; }
+.js #controls .cam-adjust { left: var(--space-sm); bottom: var(--space-sm); top: calc(var(--space-sm) + var(--control) + var(--space-sm)); width: min(24rem, calc(100% - 12rem)); align-content: start; overflow-y: auto; padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow), 0 8px 24px var(--color-shadow); }
+/* Origin awareness: the panel grows out of the Adjust button (the script sets where that is) and
+   goes back into it. A transition, so pressing again half-way simply turns it around. */
+.js #controls .cam-adjust { opacity: 0; visibility: hidden; pointer-events: none; transform: scale(0.94); transform-origin: var(--from-x, 85%) var(--from-y, 0%); transition: opacity var(--dur-micro) ease-out, transform var(--dur-short) var(--ease-out), visibility 0s linear var(--dur-short); }
+.js .is-adjusting #controls .cam-adjust { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition-delay: 0s; }
+/* Hick's law: one group of settings at a time. */
+.cam-tabs { display: flex; flex-wrap: wrap; gap: var(--space-2xs); padding-bottom: var(--space-sm); border-bottom: var(--rule-hair) solid var(--color-rule); }
+.js .cam-adjust .cam-tabs .btn { flex: 1 1 auto; }
+.js #cam[data-tab="looks"] .cam-adjust [data-group]:not([data-group="looks"]),
+.js #cam[data-tab="light"] .cam-adjust [data-group]:not([data-group="light"]),
+.js #cam[data-tab="colour"] .cam-adjust [data-group]:not([data-group="colour"]),
+.js #cam[data-tab="lens"] .cam-adjust [data-group]:not([data-group="lens"]),
+.js #cam[data-tab="more"] .cam-adjust [data-group]:not([data-group="more"]) { display: none; }
+.js .cam-adjust .cam-feat { border-top: 0; padding-top: 0; }
 .js #controls .cam-adjust .btn { box-shadow: none; min-width: 0; padding-inline: var(--space-sm); }
 .js .cam-adjust .slider, .js .cam-adjust .cam-feat { grid-template-columns: 6.5rem minmax(0, 1fr) auto; }
 .js .cam-adjust .cam-feat { grid-template-columns: 6.5rem minmax(0, 1fr); }
@@ -217,4 +229,70 @@ kbd { font-family: var(--font-outlier); font-size: var(--text-sm); padding: var(
   .js .preview { min-height: 26rem; }
   .js .cam-adjust { width: calc(100% - var(--space-sm) * 2); }
   .slider { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ------------------------------------------------------------------ motion
+   Only transform and opacity move. Everything is under 300 ms. Reduced motion is handled in base.css. */
+
+/* Press: a quick squash on the way down (anticipation), a release that settles with a small overshoot. */
+.btn, .joy-btn, .mode, .bar nav a { transition: transform var(--dur-short) var(--ease-spring), background-color var(--dur-micro) ease-out, border-color var(--dur-micro) ease-out, box-shadow var(--dur-micro) ease-out, color var(--dur-micro) ease-out, opacity var(--dur-micro) ease-out; }
+.btn:active:not(:disabled), .joy-btn:active:not(:disabled) { transform: scale(0.95); transition-duration: var(--dur-press); }
+.mode:active:not(:disabled) { transform: scale(0.98); transition-duration: var(--dur-press); }
+.bar nav a:active { transform: scale(0.96); transition-duration: var(--dur-press); }
+/* Solid drawing: a control on the picture sits lower while pressed. */
+.js #controls .btn:active:not(:disabled), .js #controls .joy-btn:active:not(:disabled) { box-shadow: 0 0 0 var(--color-shadow); }
+
+/* Doherty threshold: the pressed control shows at once that the request is on its way. */
+.is-busy { cursor: progress; }
+.is-busy::before { content: ""; position: absolute; left: 12%; right: 12%; bottom: 5px; height: 2px; border-radius: 1px; background: currentColor; opacity: 0.55; transform-origin: left center; animation: busy-line 900ms ease-out both; }
+@keyframes busy-line { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+/* Exaggeration, kept for the one moment that matters: the mode you just chose. */
+.mode.is-picked { animation: pick var(--dur-enter) var(--ease-spring) both; }
+@keyframes pick { from { transform: scale(0.96); } 60% { transform: scale(1.02); } to { transform: scale(1); } }
+/* Follow-through: the badge settles a beat after the lens state changes. */
+.cam-badge.is-changed { animation: settle var(--dur-enter) var(--ease-spring) 60ms both; }
+@keyframes settle { from { transform: scale(0.9); opacity: 0.4; } to { transform: scale(1); opacity: 1; } }
+/* Rubber banding: an arrow pressed at the end of the lens's travel gives and springs back. */
+.joy-pad.band-left { animation: band-x var(--dur-enter) var(--ease-spring) both; --band: -7px; }
+.joy-pad.band-right { animation: band-x var(--dur-enter) var(--ease-spring) both; --band: 7px; }
+.joy-pad.band-up { animation: band-y var(--dur-enter) var(--ease-spring) both; --band: -7px; }
+.joy-pad.band-down { animation: band-y var(--dur-enter) var(--ease-spring) both; --band: 7px; }
+@keyframes band-x { 35% { transform: translateX(var(--band)) scaleX(0.97); } to { transform: none; } }
+@keyframes band-y { 35% { transform: translateY(var(--band)) scaleY(0.97); } to { transform: none; } }
+
+/* Secondary action: a message rises in and fades out. */
+.note[data-flash] { animation: rise var(--dur-enter) var(--ease-out) both; transition: opacity var(--dur-short) ease-in; }
+.note[data-flash].is-leaving { opacity: 0; }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* The answer draws itself: a tick for done, one short shake for refused. Colour only for the answer. */
+.note[data-flash] { display: flex; align-items: center; gap: var(--space-xs); }
+.note-tick { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--color-ok); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.note-tick path { stroke-dasharray: 16; animation: draw var(--dur-enter) ease-out 140ms both; }
+@keyframes draw { from { stroke-dashoffset: 16; } }
+.note-bad[data-flash] { animation: refuse var(--dur-enter) ease-out both; }
+@keyframes refuse { from { opacity: 0; } 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } to { opacity: 1; transform: none; } }
+
+/* The input is the animation: a dot shows where the lens is inside its travel and glides there
+   when an arrow or a saved position moves it. */
+.lens-map { position: relative; width: 96px; height: 56px; border: var(--rule-hair) solid var(--color-rule-2); border-radius: 10px; background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow); }
+.lens-map::before { content: ""; position: absolute; left: 50%; top: 6px; bottom: 6px; border-left: var(--rule-hair) solid var(--color-rule); }
+.lens-dot { position: absolute; left: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--color-accent); transform: translate(calc(var(--x, 0.5) * 80px), calc(var(--y, 0.5) * 40px)); transition: transform var(--dur-enter) var(--ease-out); }
+
+/* Staggering: only when the page changes, never on a refresh (frequency of use). */
+.is-entering > .panel { animation: rise var(--dur-enter) var(--ease-out) both; }
+.is-entering > .panel:nth-of-type(2) { animation-delay: 30ms; }
+.is-entering > .panel:nth-of-type(3) { animation-delay: 60ms; }
+.is-entering > .panel:nth-of-type(n + 4) { animation-delay: 90ms; }
+
+/* Page change: only the page column moves, towards the side its link is on. The picture stays still. */
+#view { view-transition-name: view; }
+::view-transition-old(root), ::view-transition-new(root) { animation: none; }
+::view-transition-old(view) { animation: leave var(--dur-micro) ease-in both; }
+::view-transition-new(view) { animation: arrive var(--dur-short) var(--ease-out) both; }
+@keyframes leave { to { opacity: 0; transform: translateX(calc(var(--nav-dir, 1) * -12px)); } }
+@keyframes arrive { from { opacity: 0; transform: translateX(calc(var(--nav-dir, 1) * 12px)); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
 }
