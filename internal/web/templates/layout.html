@@ -25,7 +25,35 @@
         <h2 id="cam-title" class="visually-hidden">Camera picture and its controls</h2>
         <div class="preview">
           <video id="video" autoplay playsinline muted hidden></video>
+          <canvas id="exposure-map" width="320" height="180" aria-hidden="true" hidden></canvas>
           <p id="preview-empty">{{if .PreviewWhy}}{{.PreviewWhy}}{{else}}The picture needs JavaScript. The controls work without it.{{end}}</p>
+
+          <div id="meters" class="meters" aria-label="Live picture meters" hidden>
+            <section class="meter" data-meter="lighting" title="Estimated by this page from the picture it receives: how close the average brightness is to the middle, less any pure white or pure black areas. Not a camera reading.">
+              <header><h3>Lighting</h3><button type="button" class="meter-reset" data-reset aria-label="Reset lighting range" title="Reset the min, avg and max">&#8635;</button></header>
+              <p class="meter-now"><strong data-now>&ndash;</strong> <span data-word></span></p>
+              <p class="meter-range">min <span data-min>&ndash;</span> avg <span data-avg>&ndash;</span> max <span data-max>&ndash;</span></p>
+            </section>
+            <section class="meter" data-meter="noise" title="Estimated by this page from a reduced copy of the picture: the grain left after the picture content is ignored. Lower is cleaner.">
+              <header><h3>Noise</h3><button type="button" class="meter-reset" data-reset aria-label="Reset noise range" title="Reset the min, avg and max">&#8635;</button></header>
+              <p class="meter-now"><strong data-now>&ndash;</strong> <span data-word></span></p>
+              <p class="meter-range">min <span data-min>&ndash;</span> avg <span data-avg>&ndash;</span> max <span data-max>&ndash;</span></p>
+            </section>
+            <section class="meter" data-meter="sharpness" title="Estimated by this page from a reduced copy of the picture. It depends on what is in view, so compare it only with the same scene.">
+              <header><h3>Sharpness</h3><button type="button" class="meter-reset" data-reset aria-label="Reset sharpness range" title="Reset the min, avg and max">&#8635;</button></header>
+              <p class="meter-now"><strong data-now>&ndash;</strong> <span data-word></span></p>
+              <p class="meter-range">min <span data-min>&ndash;</span> avg <span data-avg>&ndash;</span> max <span data-max>&ndash;</span></p>
+            </section>
+            <section class="meter" data-meter="fps" title="Frames a second: pictures this page really received in each second. Apps may get a different rate.">
+              <header><h3>Frame rate</h3><button type="button" class="meter-reset" data-reset aria-label="Reset frames a second range" title="Reset the min, avg and max">&#8635;</button></header>
+              <p class="meter-now"><strong data-now>&ndash;</strong> <span data-word></span></p>
+              <p class="meter-range">min <span data-min>&ndash;</span> avg <span data-avg>&ndash;</span> max <span data-max>&ndash;</span> <span class="meter-size" data-size-now></span></p>
+            </section>
+            <section class="meter" data-meter="exposure" title="Pure white areas are marked red and pure black areas blue, on the picture.">
+              <header><h3>Exposure map</h3><button type="button" class="meter-reset" data-map-toggle aria-pressed="true" aria-label="Show the exposure map on the picture" title="Show on the picture">&#9673;</button></header>
+              <p class="meter-now"><span class="swatch swatch-bright" aria-hidden="true"></span>white <strong data-bright>&ndash;</strong> <span class="swatch swatch-dark" aria-hidden="true"></span>black <strong data-dark>&ndash;</strong></p>
+            </section>
+          </div>
 
           <div id="controls" data-sig="{{.Sig}}" data-mirror="{{.C.MirrorPreview}}" data-preview-why="{{.PreviewWhy}}">
             <p class="cam-badge" data-tone="{{.BadgeTone}}" role="status">{{.Badge}}</p>
@@ -43,6 +71,7 @@
             <form method="post" action="/action" class="cam-tools">
               <input type="hidden" name="csrf" value="{{.CSRF}}">
               <button type="button" class="btn" data-adjust aria-pressed="false" hidden>Adjust</button>
+              <button type="button" class="btn" data-meters-toggle aria-pressed="true" hidden>Meters</button>
               <button type="submit" name="do" value="mirror-{{if .C.MirrorPreview}}off{{else}}on{{end}}" class="btn" aria-pressed="{{.C.MirrorPreview}}" title="Flips this picture only. Apps get the normal picture.">Mirror</button>
               <button type="button" class="btn" data-preview-toggle hidden>Turn picture off</button>
             </form>

@@ -1075,3 +1075,67 @@ func TestMoveToSavedNeedsTheLensUp(t *testing.T) {
 		t.Fatalf("lens at %+v", p)
 	}
 }
+
+func TestFramingChangedByAGestureOnTheCameraIsFollowed(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: true, mode: ModeTracking}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	cfg.TrackingOnWake = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Active)
+
+	// Camera and wish agree: nothing changes.
+	for i := 0; i < 3; i++ {
+		if changed, _ := s.SyncFromCamera(); changed {
+			t.Fatal("changed although the camera agrees")
+		}
+	}
+	// A gesture turns tracking off on the camera. One reading is not enough
+	// (the service's own write could look the same), the second is.
+	cam.mu.Lock()
+	cam.mode = ModeIdle
+	cam.mu.Unlock()
+	if changed, _ := s.SyncFromCamera(); changed {
+		t.Fatal("changed on the first reading")
+	}
+	changed, tracking := s.SyncFromCamera()
+	if !changed || tracking || s.Config().TrackingOnWake {
+		t.Fatalf("changed=%v tracking=%v wish=%v, want the wish to become Manual", changed, tracking, s.Config().TrackingOnWake)
+	}
+	if got := modeSets(cam); len(got) != 0 {
+		t.Fatalf("the service wrote the mode back: %v", got)
+	}
+	// And back on.
+	cam.mu.Lock()
+	cam.mode = ModeTracking
+	cam.mu.Unlock()
+	s.SyncFromCamera()
+	if changed, tracking := s.SyncFromCamera(); !changed || !tracking {
+		t.Fatalf("changed=%v tracking=%v, want Automatic", changed, tracking)
+	}
+}
+
+func TestGestureSyncIgnoresAnIdleCameraAndPrivacy(t *testing.T) {
+	cam := &fakeCamera{present: true, known: true, inUse: false, mode: ModeIdle}
+	cfg := quickConfig()
+	cfg.ParkTimeoutSeconds = config.NeverPark
+	cfg.TrackingOnWake = true
+	s, _ := start(t, cam, cfg, config.State{})
+	s.Resync()
+	waitState(t, s, automation.Idle)
+	for i := 0; i < 4; i++ {
+		if changed, _ := s.SyncFromCamera(); changed {
+			t.Fatal("no app uses the camera: its mode reading is not trusted")
+		}
+	}
+	cam.setInUse(true)
+	cam.mu.Lock()
+	cam.mode = ModePrivacy
+	cam.mu.Unlock()
+	for i := 0; i < 4; i++ {
+		if changed, _ := s.SyncFromCamera(); changed {
+			t.Fatal("a privacy reading must never change the framing wish")
+		}
+	}
+}

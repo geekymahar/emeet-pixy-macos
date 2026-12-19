@@ -425,6 +425,20 @@ Real hardware, Manual and Automatic, one temporary position (removed afterwards,
 
 Not tested: park and wake in Manual with the choice set (the owner's app held the camera, so the lens did not park); a restart of the service with the choice set (the choice is stored in the settings file and covered by a unit test of the rule, not by a restart on hardware).
 
+## Session 22 (2026-12-19): following the camera's own mode change, and live meters
+
+Real hardware for the mode follow, the test browser with a drawn test picture for the meters. A real hand gesture was not made: the camera's tracking switch was written once with the mode command instead, which is what a gesture does on the camera.
+
+| # | Check | Result |
+|---|---|---|
+| 166 | Tool in Manual, an app using the camera; camera mode written to tracking | Pass: the tool showed Automatic within about 7 s, and wrote nothing back |
+| 167 | Camera mode written to idle | Pass: the tool showed Manual within about 8 s |
+| 168 | Automatic, then camera mode idle, with a different Manual position chosen | The tool showed Manual and ran the move to the Manual position. The lens was already there, so the move itself was not seen |
+| 169 | Unit tests: wish follows after the second matching reading; nothing changes with no app on the camera or a privacy reading | Pass (simulated) |
+| 170 | Meters panel with a drawn test picture: lighting, noise, sharpness, frame rate, exposure map, reset, hide and show | The numbers appear and change; reset clears them. Frame rate read 1 to 3 because the test pane draws slowly: not a measure |
+
+Not tested: a real hand gesture; the meters on a real picture (the values and the words good, clean, sharp, smooth are this page's own estimates and thresholds, not checked against a reference); frame rate on a real 30 frames a second stream; Safari and Firefox.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).

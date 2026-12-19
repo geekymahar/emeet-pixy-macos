@@ -348,6 +348,7 @@
       size.hidden = !(got && got.width);
       if (got && got.width) { size.textContent = got.width + " \u00d7 " + got.height + (got.frameRate ? ", " + Math.round(got.frameRate) + " frames a second" : ""); }
     }
+    paintMeters();
     empty.hidden = !!stream;
     empty.textContent = reason || problem || (starting ? "Starting the camera\u2026" : (wanted() ? "The picture is paused." : "The picture is off."));
   }
@@ -390,6 +391,131 @@
   });
   doc.addEventListener("visibilitychange", function () { sync(); poll(); });
   window.addEventListener("pagehide", stop);
+
+  // ---- Live meters ------------------------------------------------------
+  // Lighting, noise, sharpness and the exposure map are estimated here from a
+  // small copy of the picture the page already shows. The frame rate counts
+  // the pictures this page really received. Nothing is sent anywhere.
+
+  var meters = part("meters");
+  var map = part("exposure-map");
+  var W = 320, H = 180, BRIGHT = 245, DARK = 10;
+  var probe = doc.createElement("canvas");
+  probe.width = W; probe.height = H;
+  var pctx = probe.getContext("2d", { willReadFrequently: true });
+  var mctx = map ? map.getContext("2d") : null;
+  var lum = new Float32Array(W * H);
+  var stats = {};
+  var metersOn = true, mapOn = true;
+  try { metersOn = window.localStorage.getItem("pixy-meters") !== "0"; mapOn = window.localStorage.getItem("pixy-map") !== "0"; } catch (e) { /* private window */ }
+  var seen = null;
+  var lastFrames = null;
+
+  function colour(name) {
+    var c = doc.createElement("canvas");
+    c.width = c.height = 1;
+    var x = c.getContext("2d", { willReadFrequently: true });
+    x.fillStyle = getComputedStyle(doc.documentElement).getPropertyValue(name).trim() || "red";
+    x.fillRect(0, 0, 1, 1);
+    return x.getImageData(0, 0, 1, 1).data;
+  }
+
+  function card(name) { return meters ? meters.querySelector('[data-meter="' + name + '"]') : null; }
+  function resetMeter(name) { delete stats[name]; var c = card(name); if (c) { ["now", "min", "avg", "max"].forEach(function (k) { c.querySelector("[data-" + k + "]").textContent = "\u2013"; }); c.querySelector("[data-word]").textContent = ""; c.removeAttribute("data-tone"); } }
+  function resetAll() { ["lighting", "noise", "sharpness", "fps"].forEach(resetMeter); }
+
+  function put(name, value, digits, word, tone) {
+    var c = card(name);
+    if (!c) { return; }
+    var s = stats[name] || (stats[name] = { min: value, max: value, sum: 0, n: 0 });
+    s.min = Math.min(s.min, value); s.max = Math.max(s.max, value); s.sum += value; s.n++;
+    c.querySelector("[data-now]").textContent = value.toFixed(digits);
+    c.querySelector("[data-min]").textContent = s.min.toFixed(digits);
+    c.querySelector("[data-avg]").textContent = (s.sum / s.n).toFixed(digits);
+    c.querySelector("[data-max]").textContent = s.max.toFixed(digits);
+    c.querySelector("[data-word]").textContent = word;
+    c.setAttribute("data-tone", tone);
+  }
+
+  function analyse() {
+    if (!stream || !metersOn || doc.hidden || video.readyState < 2 || !video.videoWidth) { return; }
+    if (seen !== stream) { seen = stream; lastFrames = null; resetAll(); }
+    pctx.drawImage(video, 0, 0, W, H);
+    var d = pctx.getImageData(0, 0, W, H).data;
+    var n = W * H, sum = 0, bright = 0, dark = 0;
+    var img = mapOn && mctx ? mctx.createImageData(W, H) : null;
+    var hi = img ? colour("--color-clip-bright") : null, lo = img ? colour("--color-clip-dark") : null;
+    for (var i = 0, j = 0; i < n; i++, j += 4) {
+      var l = 0.2126 * d[j] + 0.7152 * d[j + 1] + 0.0722 * d[j + 2];
+      lum[i] = l; sum += l;
+      if (l >= BRIGHT) { bright++; if (img) { img.data[j] = hi[0]; img.data[j + 1] = hi[1]; img.data[j + 2] = hi[2]; img.data[j + 3] = 200; } }
+      else if (l <= DARK) { dark++; if (img) { img.data[j] = lo[0]; img.data[j + 1] = lo[1]; img.data[j + 2] = lo[2]; img.data[j + 3] = 200; } }
+    }
+    if (img) { mctx.putImageData(img, 0, 0); }
+    var mean = sum / n;
+    var clipped = (bright + dark) / n * 100;
+    var light = Math.max(0, Math.min(100, Math.round(100 - Math.abs(mean - 130) * 0.9 - clipped * 0.5)));
+    put("lighting", light, 0, light >= 75 ? "good" : light >= 50 ? "fair" : "poor", light >= 75 ? "ok" : light >= 50 ? "warn" : "bad");
+
+    // Noise: the median of a high-pass response ignores edges, which are rare
+    // next to flat areas. For plain grain its size is six times the grain.
+    var bins = new Uint32Array(257), cnt = 0, lap = 0, lap2 = 0;
+    for (var y = 1; y < H - 1; y++) {
+      for (var x = 1; x < W - 1; x++) {
+        var k = y * W + x;
+        var v = lum[k - W - 1] - 2 * lum[k - W] + lum[k - W + 1] - 2 * lum[k - 1] + 4 * lum[k] - 2 * lum[k + 1] + lum[k + W - 1] - 2 * lum[k + W] + lum[k + W + 1];
+        bins[Math.min(256, Math.floor(Math.abs(v) * 4))]++; cnt++;
+        var q = lum[k - W] + lum[k - 1] + lum[k + 1] + lum[k + W] - 4 * lum[k];
+        lap += q; lap2 += q * q;
+      }
+    }
+    var half = cnt / 2, acc = 0, b = 0;
+    while (b < 256 && acc + bins[b] < half) { acc += bins[b]; b++; }
+    var noise = (b / 4) / 4.047;
+    put("noise", noise, 1, noise < 1.5 ? "clean" : noise < 4 ? "some grain" : "grainy", noise < 1.5 ? "ok" : noise < 4 ? "warn" : "bad");
+    var sharp = lap2 / cnt - Math.pow(lap / cnt, 2);
+    put("sharpness", sharp, 0, sharp >= 400 ? "sharp" : sharp >= 150 ? "acceptable" : "soft", sharp >= 400 ? "ok" : sharp >= 150 ? "warn" : "bad");
+
+    var bc = card("exposure");
+    if (bc) {
+      bc.querySelector("[data-bright]").textContent = (bright / n * 100).toFixed(1) + "%";
+      bc.querySelector("[data-dark]").textContent = (dark / n * 100).toFixed(1) + "%";
+    }
+    var sz = meters.querySelector("[data-size-now]");
+    if (sz) { sz.textContent = video.videoWidth + " \u00d7 " + video.videoHeight; }
+  }
+
+  function countFrames() {
+    if (!stream || !metersOn || doc.hidden || !video.getVideoPlaybackQuality) { return; }
+    var total = video.getVideoPlaybackQuality().totalVideoFrames;
+    if (lastFrames !== null && total >= lastFrames) {
+      var fps = total - lastFrames;
+      put("fps", fps, 0, fps >= 27 ? "smooth" : fps >= 20 ? "slowing" : "choppy", fps >= 27 ? "ok" : fps >= 20 ? "warn" : "bad");
+    }
+    lastFrames = total;
+  }
+
+  function paintMeters() {
+    var on = !!stream && metersOn;
+    cam.classList.toggle("has-meters", on);
+    if (meters) { meters.hidden = !on; }
+    if (map) { map.hidden = !(on && mapOn); }
+    var t = doc.querySelector("[data-meters-toggle]");
+    if (t) { t.hidden = !stream; t.setAttribute("aria-pressed", String(metersOn)); }
+    var m = doc.querySelector("[data-map-toggle]");
+    if (m) { m.setAttribute("aria-pressed", String(mapOn)); }
+  }
+
+  doc.addEventListener("click", function (e) {
+    var t = e.target.closest && e.target.closest("[data-meters-toggle]");
+    if (t) { metersOn = !metersOn; try { window.localStorage.setItem("pixy-meters", metersOn ? "1" : "0"); } catch (x) { /* private window */ } paintMeters(); analyse(); return; }
+    var m = e.target.closest && e.target.closest("[data-map-toggle]");
+    if (m) { mapOn = !mapOn; try { window.localStorage.setItem("pixy-map", mapOn ? "1" : "0"); } catch (x) { /* private window */ } if (!mapOn && mctx) { mctx.clearRect(0, 0, W, H); } paintMeters(); analyse(); return; }
+    var r = e.target.closest && e.target.closest("[data-reset]");
+    if (r) { var c = r.closest("[data-meter]"); if (c) { resetMeter(c.getAttribute("data-meter")); } }
+  });
+  window.setInterval(analyse, 500);
+  window.setInterval(countFrames, 1000);
 
   // ---- Recording the keyboard shortcut ---------------------------------
 

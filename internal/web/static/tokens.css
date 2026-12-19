@@ -18,6 +18,7 @@
   --color-cool: oklch(54% 0.2 258); --color-cool-soft: oklch(95% 0.035 255);
   --color-warn: oklch(48% 0.12 70); --color-warn-soft: oklch(95.5% 0.04 85);
   --color-ok: oklch(44% 0.12 150); --color-ok-soft: oklch(95% 0.035 150); --color-bad: oklch(48% 0.18 25); --color-bad-soft: oklch(95% 0.03 25);
+  --color-clip-bright: oklch(62% 0.24 27); --color-clip-dark: oklch(50% 0.22 262);
   --color-shadow: oklch(50% 0.05 258 / 0.08);
   --font-display: ui-sans-serif, system-ui, -apple-system, "Helvetica Neue", sans-serif; --font-body: var(--font-display);
   --font-outlier: ui-monospace, "SF Mono", Menlo, monospace;

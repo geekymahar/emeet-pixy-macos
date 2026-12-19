@@ -991,6 +991,30 @@ func run() {
 		}
 	}()
 
+	// Gestures on the camera can switch tracking on or off. Follow them, so
+	// the tool shows the real mode and Manual goes to its position.
+	go func() {
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				changed, tracking := svc.SyncFromCamera()
+				if !changed {
+					continue
+				}
+				ctl.save(svc.Config())
+				if !tracking {
+					if err := svc.MoveToSaved(); err != nil && !errors.Is(err, service.ErrLensNotUp) {
+						log.Warn("could not move to the Manual position", "error", err.Error())
+					}
+				}
+			}
+		}
+	}()
+
 	go func() {
 		if err := applyHotkey(cfg.Hotkey); err != nil {
 			log.Warn("the keyboard shortcut could not be registered", "error", err.Error())

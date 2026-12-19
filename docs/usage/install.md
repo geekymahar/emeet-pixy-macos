@@ -213,3 +213,9 @@ The gesture switch changes one of the camera's five gesture types (type 2); whic
 ## More camera settings
 
 In Adjust, More tab, and as `pixyctl extra list` and `pixyctl extra NAME VALUE`: focus lock, exposure lock, white balance lock, the camera's on-screen display, what Automatic follows (face or half body), and three more hand gesture types. They were found on the tested camera and read back, but what each does to the picture has not been confirmed by a person. A setting the camera does not answer for is not shown. What Automatic follows is read only while the camera is tracking.
+
+## Gestures that change the mode, and the meters
+
+When a hand gesture on the camera switches tracking on or off while an app uses the camera, the tool follows within a few seconds: it shows Automatic or Manual, and a switch to Manual goes to the Manual position. It does not follow while no app uses the camera, because the camera's mode reading cannot be trusted then.
+
+With the picture on, the Meters button shows lighting, noise, sharpness, frame rate and an exposure map (pure white red, pure black blue) over the picture, each with its lowest, average and highest since the last reset. They are estimated by this page from the picture it receives and from a reduced copy of it. They are not camera readings, and nothing is sent anywhere.

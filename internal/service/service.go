@@ -95,6 +95,9 @@ type Service struct {
 	// previewPaused: tracking was switched off so that a lens preview from
 	// the settings page is not undone by the camera. EndPreview restores it.
 	previewPaused bool
+	// syncSeen counts readings in a row where the camera framed differently
+	// from the wish (a hand gesture changed it on the camera).
+	syncSeen int
 	previewTimer  *time.Timer
 }
 
@@ -742,6 +745,47 @@ func (s *Service) cameraState() automation.Camera {
 	default:
 		return automation.CameraIdle
 	}
+}
+
+// SyncFromCamera notices a framing change made on the camera itself, such as
+// a hand gesture that switches tracking on or off, and makes the wish follow
+// it. It reads the camera's mode only while an app uses the camera, the one
+// time the reading can be trusted (verification tests 27 and 30), and acts
+// only on a second matching reading so that the service's own writes are
+// not taken for a gesture. It returns whether the wish changed and what it
+// is now; the caller saves the setting and moves the lens when it became
+// Manual.
+func (s *Service) SyncFromCamera() (changed, tracking bool) {
+	if !s.modeMu.TryLock() {
+		return false, false
+	}
+	defer s.modeMu.Unlock()
+	s.mu.Lock()
+	skip := !s.cfg.Automation || !s.machine.Connected() || s.machine.Privacy() || s.machine.Parked() ||
+		s.previewPaused || s.state.LensDown || s.state.PrivacyHeld || s.trackingPending
+	wish := s.cfg.TrackingOnWake
+	s.mu.Unlock()
+	if skip {
+		return false, wish
+	}
+	if inUse, known := s.hw.CameraInUse(); !known || !inUse {
+		s.syncSeen = 0
+		return false, wish
+	}
+	cur, err := s.hw.Mode()
+	if err != nil || (cur != ModeIdle && cur != ModeTracking) || (cur == ModeTracking) == wish {
+		s.syncSeen = 0
+		return false, wish
+	}
+	if s.syncSeen++; s.syncSeen < 2 {
+		return false, wish
+	}
+	s.syncSeen = 0
+	s.mu.Lock()
+	s.cfg.TrackingOnWake = cur == ModeTracking
+	s.mu.Unlock()
+	s.log.Info("framing mode changed on the camera", "tracking", cur == ModeTracking)
+	return true, cur == ModeTracking
 }
 
 // guardsMic reports whether the service should release a privacy mode the
