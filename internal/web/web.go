@@ -40,6 +40,7 @@ import (
 
 	"github.com/geekymahar/emeet-pixy-macos/internal/config"
 	"github.com/geekymahar/emeet-pixy-macos/internal/ipc"
+	"github.com/geekymahar/emeet-pixy-macos/internal/picture"
 )
 
 //go:embed static templates
@@ -442,6 +443,7 @@ func (s *Server) base(id, title, page string) map[string]any {
 		"S": st, "C": c, "Sig": s.signature(),
 		"Controls": s.pictureViews(), "Looks": lookViews(st),
 		"CanPicture": st.Automation && st.DeviceConnected,
+		"CanFeature": st.Automation && st.DeviceConnected && !st.HardwarePrivacy,
 		"CanNudge":   st.Automation && st.DeviceConnected && !st.Parked && !st.HardwarePrivacy && st.Mode == "manual",
 		"SavedPan":   panWords(c.OperatingPan), "SavedTilt": tiltWords(c.OperatingTilt),
 		// The drawings: pan turns the top view clockwise for positive
@@ -631,41 +633,50 @@ func (s *Server) statusPage(w http.ResponseWriter, id string) {
 	s.render(w, "status", d)
 }
 
+func flag(b bool) *bool { return &b }
+
+var yes, no = flag(true), flag(false)
+
 var actions = map[string]struct {
 	req  ipc.Request
 	done string
 }{
-	"mode-auto":      {ipc.Request{Cmd: ipc.CmdMode, Arg: "auto"}, "Automatic mode. The camera follows your face when an app uses it."},
-	"mode-manual":    {ipc.Request{Cmd: ipc.CmdMode, Arg: "manual"}, "Manual mode. The lens holds your saved position."},
-	"mode-down":      {ipc.Request{Cmd: ipc.CmdMode, Arg: "down"}, "Lens down. It stays down until you choose another mode. The microphone stays on."},
-	"mode-privacy":   {ipc.Request{Cmd: ipc.CmdMode, Arg: "privacy"}, "Privacy mode. The lens is covered and the camera’s microphone is muted. This can take a few seconds."},
-	"mode-off":       {ipc.Request{Cmd: ipc.CmdMode, Arg: "off"}, "Off. Nothing is sent to the camera until you choose another mode."},
-	"park":           {ipc.Request{Cmd: ipc.CmdPark}, "Parking the lens."},
-	"wake":           {ipc.Request{Cmd: ipc.CmdWake}, "Raising the lens."},
-	"privacy-on":     {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(true)}, "Turning Hardware Privacy Mode on. This can take a few seconds."},
-	"privacy-off":    {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(false)}, "Turning Hardware Privacy Mode off. This can take a few seconds."},
-	"automation-on":  {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(true)}, "PIXY control is on."},
-	"automation-off": {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(false)}, "PIXY control is off. The service sends nothing to the camera until you switch it on."},
-	"framing-auto":   {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(true)}, "Automatic framing on. The camera looks for your face when an app uses it."},
-	"framing-manual": {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(false)}, "Manual framing on. The lens stays where you put it."},
-	"move-left":      {ipc.Request{Cmd: ipc.CmdMove, Arg: "left"}, "Lens moved left."},
-	"move-right":     {ipc.Request{Cmd: ipc.CmdMove, Arg: "right"}, "Lens moved right."},
-	"move-up":        {ipc.Request{Cmd: ipc.CmdMove, Arg: "up"}, "Lens moved up."},
-	"move-down":      {ipc.Request{Cmd: ipc.CmdMove, Arg: "down"}, "Lens moved down."},
-	"move-center":    {ipc.Request{Cmd: ipc.CmdMove, Arg: "center"}, "Lens centred."},
-	"save-position":  {ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake."},
-	"brighter-on":    {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(true)}, "Brighter picture on."},
-	"brighter-off":   {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(false)}, "Brighter picture off."},
-	"studio-on":      {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(true)}, "Studio light on."},
-	"studio-off":     {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(false)}, "Studio light off."},
-	"soft-on":        {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(true)}, "Soften on."},
-	"soft-off":       {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(false)}, "Soften off."},
-	"vivid-on":       {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(true)}, "Vivid on."},
-	"vivid-off":      {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(false)}, "Vivid off."},
-	"lowlight-on":    {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(true)}, "Low light on."},
-	"lowlight-off":   {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(false)}, "Low light off."},
-	"stay-up-on":     {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(true)}, "Stay up is on. The lens stays up until you switch it off."},
-	"stay-up-off":    {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(false)}, "Stay up is off. The lens parks again when nothing needs it."},
+	"gesture-on":             {ipc.Request{Cmd: ipc.CmdGesture, On: yes}, "Hand gestures on. The camera reacts to its own gestures."},
+	"gesture-off":            {ipc.Request{Cmd: ipc.CmdGesture, On: no}, "Hand gestures off."},
+	"audio-noise-cancelling": {ipc.Request{Cmd: ipc.CmdAudio, Arg: "noise-cancelling"}, "Microphone sound: noise cancelling."},
+	"audio-live":             {ipc.Request{Cmd: ipc.CmdAudio, Arg: "live"}, "Microphone sound: live."},
+	"audio-original":         {ipc.Request{Cmd: ipc.CmdAudio, Arg: "original"}, "Microphone sound: original, without processing."},
+	"mode-auto":              {ipc.Request{Cmd: ipc.CmdMode, Arg: "auto"}, "Automatic mode. The camera follows your face when an app uses it."},
+	"mode-manual":            {ipc.Request{Cmd: ipc.CmdMode, Arg: "manual"}, "Manual mode. The lens holds your saved position."},
+	"mode-down":              {ipc.Request{Cmd: ipc.CmdMode, Arg: "down"}, "Lens down. It stays down until you choose another mode. The microphone stays on."},
+	"mode-privacy":           {ipc.Request{Cmd: ipc.CmdMode, Arg: "privacy"}, "Privacy mode. The lens is covered and the camera’s microphone is muted. This can take a few seconds."},
+	"mode-off":               {ipc.Request{Cmd: ipc.CmdMode, Arg: "off"}, "Off. Nothing is sent to the camera until you choose another mode."},
+	"park":                   {ipc.Request{Cmd: ipc.CmdPark}, "Parking the lens."},
+	"wake":                   {ipc.Request{Cmd: ipc.CmdWake}, "Raising the lens."},
+	"privacy-on":             {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(true)}, "Turning Hardware Privacy Mode on. This can take a few seconds."},
+	"privacy-off":            {ipc.Request{Cmd: ipc.CmdPrivacy, On: ptr(false)}, "Turning Hardware Privacy Mode off. This can take a few seconds."},
+	"automation-on":          {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(true)}, "PIXY control is on."},
+	"automation-off":         {ipc.Request{Cmd: ipc.CmdAutomation, On: ptr(false)}, "PIXY control is off. The service sends nothing to the camera until you switch it on."},
+	"framing-auto":           {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(true)}, "Automatic framing on. The camera looks for your face when an app uses it."},
+	"framing-manual":         {ipc.Request{Cmd: ipc.CmdTracking, On: ptr(false)}, "Manual framing on. The lens stays where you put it."},
+	"move-left":              {ipc.Request{Cmd: ipc.CmdMove, Arg: "left"}, "Lens moved left."},
+	"move-right":             {ipc.Request{Cmd: ipc.CmdMove, Arg: "right"}, "Lens moved right."},
+	"move-up":                {ipc.Request{Cmd: ipc.CmdMove, Arg: "up"}, "Lens moved up."},
+	"move-down":              {ipc.Request{Cmd: ipc.CmdMove, Arg: "down"}, "Lens moved down."},
+	"move-center":            {ipc.Request{Cmd: ipc.CmdMove, Arg: "center"}, "Lens centred."},
+	"save-position":          {ipc.Request{Cmd: ipc.CmdSavePos}, "Position saved. The lens returns here after a wake."},
+	"brighter-on":            {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(true)}, "Brighter picture on."},
+	"brighter-off":           {ipc.Request{Cmd: ipc.CmdLook, Arg: "brighter", On: ptr(false)}, "Brighter picture off."},
+	"studio-on":              {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(true)}, "Studio light on."},
+	"studio-off":             {ipc.Request{Cmd: ipc.CmdLook, Arg: "studio", On: ptr(false)}, "Studio light off."},
+	"soft-on":                {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(true)}, "Soften on."},
+	"soft-off":               {ipc.Request{Cmd: ipc.CmdLook, Arg: "soft", On: ptr(false)}, "Soften off."},
+	"vivid-on":               {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(true)}, "Vivid on."},
+	"vivid-off":              {ipc.Request{Cmd: ipc.CmdLook, Arg: "vivid", On: ptr(false)}, "Vivid off."},
+	"lowlight-on":            {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(true)}, "Low light on."},
+	"lowlight-off":           {ipc.Request{Cmd: ipc.CmdLook, Arg: "lowlight", On: ptr(false)}, "Low light off."},
+	"stay-up-on":             {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(true)}, "Stay up is on. The lens stays up until you switch it off."},
+	"stay-up-off":            {ipc.Request{Cmd: ipc.CmdStayUp, On: ptr(false)}, "Stay up is off. The lens parks again when nothing needs it."},
 }
 
 func ptr(b bool) *bool { return &b }
@@ -766,22 +777,51 @@ type pictureView struct {
 	Min, Max, Value   int32
 	Default           int32
 	Manual, Toggle    bool
+	Reset             string   // text of the button that hands the control back
+	Choices           []choice // named values, for a control that is a short list
+}
+
+type choice struct {
+	Value int32
+	Label string
+	On    bool
 }
 
 var pictureLabels = map[string][2]string{
-	"brightness": {"Brightness", "How light the whole picture is."},
-	"contrast":   {"Contrast", "The difference between light and dark areas."},
-	"saturation": {"Saturation", "How strong the colours are."},
-	"sharpness":  {"Sharpness", "How hard the camera sharpens edges. Lower is softer on skin."},
-	"backlight":  {"Backlight compensation", "Lifts your face when a window or lamp is behind you."},
+	"brightness":         {"Brightness", "How light the whole picture is."},
+	"contrast":           {"Contrast", "The difference between light and dark areas."},
+	"saturation":         {"Saturation", "How strong the colours are."},
+	"sharpness":          {"Sharpness", "How hard the camera sharpens edges. Lower is softer on skin."},
+	"backlight":          {"Backlight compensation", "Lifts your face when a window or lamp is behind you."},
+	"zoom":               {"Zoom", "100 is no zoom. The camera zooms the picture for every app."},
+	"focus-auto":         {"Auto focus", "The camera keeps the picture sharp by itself."},
+	"focus":              {"Focus", "Set by hand. Moving it switches auto focus off."},
+	"exposure-auto":      {"Auto exposure", "The camera chooses how long each frame gathers light."},
+	"exposure":           {"Exposure", "Higher is brighter and blurs movement more. Moving it switches auto exposure off."},
+	"gain":               {"Gain", "Brightens a dark room and adds noise. Moving it switches auto exposure off."},
+	"white-balance-auto": {"Auto white balance", "The camera corrects the colour of the room light by itself."},
+	"white-balance":      {"White balance", "Colour temperature in kelvin. Lower is bluer, higher is more orange. Moving it switches auto white balance off."},
+	"hue":                {"Hue", "Shifts all colours."},
+	"gamma":              {"Gamma", "Lifts or darkens the middle tones."},
+	"flicker":            {"Flicker filter", "Match your mains frequency to remove flicker from room lights: 50 Hz in Europe, India and most of Asia, 60 Hz in the Americas."},
 }
 
 func (s *Server) pictureViews() []pictureView {
 	var out []pictureView
 	for _, c := range s.backend.Do(ipc.Request{Cmd: ipc.CmdPicture}).Picture {
 		l := pictureLabels[c.Name]
-		out = append(out, pictureView{Name: c.Name, Label: l[0], Help: l[1], Min: c.Min, Max: c.Max,
-			Value: c.Target, Default: c.Default, Manual: c.Manual, Toggle: c.Max-c.Min == 1})
+		v := pictureView{Name: c.Name, Label: l[0], Help: l[1], Min: c.Min, Max: c.Max,
+			Value: c.Target, Default: c.Default, Manual: c.Manual, Toggle: c.Max-c.Min == 1, Reset: "Auto"}
+		id := picture.ID(c.Name)
+		if id > picture.Backlight && picture.Governor(id) == 0 {
+			v.Reset = "Reset" // back to the camera's default; there is no look behind it
+		}
+		if c.Name == "flicker" {
+			for i, name := range []string{"Off", "50 Hz", "60 Hz"} {
+				v.Choices = append(v.Choices, choice{Value: int32(i), Label: name, On: c.Target == int32(i)})
+			}
+		}
+		out = append(out, v)
 	}
 	return out
 }

@@ -14,6 +14,18 @@ const (
 	Saturation = 3
 	Sharpness  = 4
 	Backlight  = 5
+
+	Zoom         = 6
+	FocusAuto    = 7 // 0 by hand, 1 automatic
+	Focus        = 8
+	ExposureAuto = 9 // 0 by hand, 1 automatic
+	Exposure     = 10
+	Gain         = 11
+	WhiteAuto    = 12 // 0 by hand, 1 automatic
+	White        = 13
+	Hue          = 14
+	Gamma        = 15
+	Flicker      = 16 // 0 off, 1 50 Hz, 2 60 Hz
 )
 
 // Controls lists every control with its name, in display order.
@@ -23,6 +35,27 @@ var Controls = []struct {
 }{
 	{Brightness, "brightness"}, {Contrast, "contrast"}, {Saturation, "saturation"},
 	{Sharpness, "sharpness"}, {Backlight, "backlight"},
+	{Zoom, "zoom"},
+	// A switch comes before the value it governs, so that the camera is in
+	// the right state when the value is written.
+	{FocusAuto, "focus-auto"}, {Focus, "focus"},
+	{ExposureAuto, "exposure-auto"}, {Exposure, "exposure"}, {Gain, "gain"},
+	{WhiteAuto, "white-balance-auto"}, {White, "white-balance"},
+	{Hue, "hue"}, {Gamma, "gamma"}, {Flicker, "flicker"},
+}
+
+// Governor returns the automatic switch that must be off (0) before a
+// control can be set by hand, or 0 when there is none.
+func Governor(control int) int {
+	switch control {
+	case Focus:
+		return FocusAuto
+	case Exposure, Gain:
+		return ExposureAuto
+	case White:
+		return WhiteAuto
+	}
+	return 0
 }
 
 // Range is one control as the camera reports it, in the camera's units.
@@ -54,6 +87,18 @@ type Manual struct {
 	Saturation Override `json:"saturation"`
 	Sharpness  Override `json:"sharpness"`
 	Backlight  Override `json:"backlight"`
+
+	Zoom         Override `json:"zoom"`
+	FocusAuto    Override `json:"focus_auto"`
+	Focus        Override `json:"focus"`
+	ExposureAuto Override `json:"exposure_auto"`
+	Exposure     Override `json:"exposure"`
+	Gain         Override `json:"gain"`
+	WhiteAuto    Override `json:"white_balance_auto"`
+	White        Override `json:"white_balance"`
+	Hue          Override `json:"hue"`
+	Gamma        Override `json:"gamma"`
+	Flicker      Override `json:"flicker"`
 }
 
 // Of returns the hand-set value of a control.
@@ -69,8 +114,75 @@ func (m *Manual) Of(control int) *Override {
 		return &m.Sharpness
 	case Backlight:
 		return &m.Backlight
+	case Zoom:
+		return &m.Zoom
+	case FocusAuto:
+		return &m.FocusAuto
+	case Focus:
+		return &m.Focus
+	case ExposureAuto:
+		return &m.ExposureAuto
+	case Exposure:
+		return &m.Exposure
+	case Gain:
+		return &m.Gain
+	case WhiteAuto:
+		return &m.WhiteAuto
+	case White:
+		return &m.White
+	case Hue:
+		return &m.Hue
+	case Gamma:
+		return &m.Gamma
+	case Flicker:
+		return &m.Flicker
 	}
 	return nil
+}
+
+// Set stores a value set by hand. Setting a governed value (focus,
+// exposure, gain, white balance) also switches its automatic switch off;
+// switching an automatic switch on releases the values it governs.
+func (m *Manual) Set(control int, value int32) {
+	o := m.Of(control)
+	if o == nil {
+		return
+	}
+	*o = Override{On: true, Value: value}
+	if g := Governor(control); g != 0 {
+		*m.Of(g) = Override{On: true, Value: 0}
+	}
+	if value != 0 {
+		m.release(control)
+	}
+}
+
+// Clear hands a control back. For a governed value or its switch, the
+// switch and everything it governs are handed back together. It returns
+// the controls that should now be written back to the camera's default.
+func (m *Manual) Clear(control int) []int {
+	if m.Of(control) == nil {
+		return nil
+	}
+	if control <= Backlight {
+		*m.Of(control) = Override{}
+		return nil // the looks decide again
+	}
+	if g := Governor(control); g != 0 {
+		control = g
+	}
+	*m.Of(control) = Override{}
+	m.release(control)
+	return []int{control}
+}
+
+// release clears the values an automatic switch governs.
+func (m *Manual) release(governor int) {
+	for _, c := range Controls {
+		if Governor(c.ID) == governor {
+			*m.Of(c.ID) = Override{}
+		}
+	}
 }
 
 // ID returns the control number for a name, or 0.
@@ -100,6 +212,11 @@ func Target(control int, r Range, l Look) int32 {
 	}
 	if o := l.Manual.Of(control); o != nil && o.On {
 		return min(max(o.Value, r.Min), r.Max)
+	}
+	if control > Backlight {
+		// Zoom, focus, exposure, white balance and the like are left as
+		// the camera has them unless the user set them by hand.
+		return min(max(r.Cur, r.Min), r.Max)
 	}
 	v := float64(r.Def)
 	switch control {

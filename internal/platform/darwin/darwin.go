@@ -157,6 +157,33 @@ func (c *Camera) SetMode(mode uint8) error {
 	return toErr(C.pixy_mode_set(C.uint8_t(mode)))
 }
 
+// Settings on the vendor channel besides the camera mode.
+const (
+	FeatGesture = int(C.PIXY_FEAT_GESTURE) // 0 off, 1 on
+	FeatAudio   = int(C.PIXY_FEAT_AUDIO)   // 1 noise cancelling, 2 live, 3 original
+)
+
+// Feature reads the gesture switch or the audio mode.
+func (c *Camera) Feature(feature int) (uint8, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	var v C.uint8_t
+	if err := toErr(C.pixy_feature_get(C.int(feature), &v)); err != nil {
+		return 0, err
+	}
+	return uint8(v), nil
+}
+
+// SetFeature writes the gesture switch or the audio mode. Values outside
+// the documented list are refused.
+func (c *Camera) SetFeature(feature int, value uint8) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return toErr(C.pixy_feature_set(C.int(feature), C.uint8_t(value)))
+}
+
 // InUse reports whether any app is using the camera. known is false when
 // the camera is absent or macOS gave no answer.
 func (c *Camera) InUse() (inUse, known bool) {

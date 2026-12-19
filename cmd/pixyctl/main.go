@@ -76,8 +76,15 @@ Move the lens and tune the picture
                              picture looks, done by the camera itself
   pixyctl picture            show the camera's picture controls
   pixyctl picture set NAME VALUE|auto
-                             set brightness, contrast, saturation, sharpness
-                             or backlight by hand; "auto" hands it back
+                             set a control by hand; "auto" hands it back.
+                             Names: brightness, contrast, saturation,
+                             sharpness, backlight, zoom, focus-auto, focus,
+                             exposure-auto, exposure, gain,
+                             white-balance-auto, white-balance, hue, gamma,
+                             flicker (0 off, 1 50 Hz, 2 60 Hz)
+  pixyctl gesture on|off     the camera's own hand gesture control
+  pixyctl audio noise-cancelling|live|original
+                             how the camera processes its microphone
 
 Single switches (the mode command sets these for you)
   pixyctl privacy on|off     the camera's own hardware Privacy Mode
@@ -166,6 +173,19 @@ func run(args []string, out, errOut io.Writer) int {
 			return 2
 		}
 		return simple(sock, ipc.Request{Cmd: ipc.CmdMove, Arg: args[1]}, "Lens moved.", out, errOut)
+	case "gesture":
+		if len(args) != 2 || (args[1] != "on" && args[1] != "off") {
+			fmt.Fprintln(errOut, "usage: pixyctl gesture on|off")
+			return 2
+		}
+		on := args[1] == "on"
+		return simple(sock, ipc.Request{Cmd: ipc.CmdGesture, On: &on}, "hand gestures: "+args[1], out, errOut)
+	case "audio":
+		if len(args) != 2 {
+			fmt.Fprintln(errOut, "usage: pixyctl audio noise-cancelling|live|original")
+			return 2
+		}
+		return simple(sock, ipc.Request{Cmd: ipc.CmdAudio, Arg: args[1]}, "microphone sound: "+args[1], out, errOut)
 	case "position":
 		verbs := map[string]string{"save": ipc.CmdPosSave, "go": ipc.CmdPosGo, "delete": ipc.CmdPosDelete}
 		if len(args) == 2 && args[1] == "list" {
@@ -203,7 +223,7 @@ func run(args []string, out, errOut io.Writer) int {
 	case "picture":
 		if len(args) > 1 {
 			if len(args) != 4 || args[1] != "set" {
-				fmt.Fprintln(errOut, "usage: pixyctl picture set brightness|contrast|saturation|sharpness|backlight VALUE|auto")
+				fmt.Fprintln(errOut, "usage: pixyctl picture set NAME VALUE|auto   (names: run pixyctl picture)")
 				return 2
 			}
 			req := ipc.Request{Cmd: ipc.CmdPictureSet, Arg: args[2]}
@@ -231,7 +251,7 @@ func run(args []string, out, errOut io.Writer) int {
 			if p.Manual {
 				by = "by hand"
 			}
-			fmt.Fprintf(out, "%-11s now %4d   wanted %4d (%s)   range %d to %d   default %d\n", p.Name, p.Current, p.Target, by, p.Min, p.Max, p.Default)
+			fmt.Fprintf(out, "%-19s now %4d   wanted %4d (%s)   range %d to %d   default %d\n", p.Name, p.Current, p.Target, by, p.Min, p.Max, p.Default)
 		}
 		return 0
 	case "mode":
@@ -385,6 +405,12 @@ func printStatus(out io.Writer, st *ipc.Status) {
 		framing = "automatic (camera centres your face)"
 	}
 	row("Framing", framing)
+	if st.Gesture != "" {
+		row("Hand gestures", st.Gesture)
+	}
+	if st.AudioMode != "" {
+		row("Microphone sound", st.AudioMode)
+	}
 	if st.PositionKnown {
 		row("Lens position", fmt.Sprintf("pan %d, tilt %d degrees", st.PanDegrees, st.TiltDegrees))
 	}

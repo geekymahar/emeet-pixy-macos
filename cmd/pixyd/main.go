@@ -72,6 +72,64 @@ type control struct {
 
 	evMu   sync.Mutex
 	events []web.Event // newest first, in memory only
+
+	featMu   sync.Mutex
+	featAt   time.Time // when gesture and audio were last read
+	gesture  string
+	audioSet string
+}
+
+var audioModes = map[string]uint8{"noise-cancelling": 1, "live": 2, "original": 3}
+
+// features returns the camera's gesture switch and audio mode. Reading
+// them opens the control channel, so the answer is kept for a minute.
+func (c *control) features() (gesture, audio string) {
+	c.featMu.Lock()
+	defer c.featMu.Unlock()
+	st := c.svc.Status()
+	if !st.Connected || !c.svc.Config().Automation {
+		c.featAt = time.Time{}
+		return "", ""
+	}
+	if time.Since(c.featAt) < time.Minute {
+		return c.gesture, c.audioSet
+	}
+	c.gesture, c.audioSet = "", ""
+	if v, err := c.cam.c.Feature(darwin.FeatGesture); err == nil {
+		c.gesture = map[bool]string{true: "on", false: "off"}[v == 1]
+	}
+	if v, err := c.cam.c.Feature(darwin.FeatAudio); err == nil {
+		for name, b := range audioModes {
+			if b == v {
+				c.audioSet = name
+			}
+		}
+	}
+	c.featAt = time.Now()
+	return c.gesture, c.audioSet
+}
+
+// setFeature writes the gesture switch or the audio mode and reads it back.
+func (c *control) setFeature(feature int, value uint8) ipc.Response {
+	st := c.svc.Status()
+	switch {
+	case !st.Connected:
+		return ipc.Response{Error: privacy.Sanitize(darwin.ErrNotFound.Error())}
+	case st.Privacy:
+		return ipc.Response{Error: "The camera is in Privacy mode. Choose another mode first."}
+	}
+	err := c.cam.c.SetFeature(feature, value)
+	c.featMu.Lock()
+	c.featAt = time.Time{}
+	c.featMu.Unlock()
+	if err != nil {
+		return ipc.Response{Error: privacy.Sanitize(err.Error())}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if got, err := c.cam.c.Feature(feature); err != nil || got != value {
+		return ipc.Response{Error: "The camera accepted the command but did not report the new setting."}
+	}
+	return ipc.Response{OK: true}
 }
 
 const maxEvents = 20
@@ -143,6 +201,18 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return ipc.Response{OK: true, Status: c.status()}
 	case ipc.CmdHotkey:
 		return c.setHotkey(req.Arg)
+	case ipc.CmdGesture:
+		on, bad := needOn()
+		if bad != nil {
+			return *bad
+		}
+		return c.setFeature(darwin.FeatGesture, map[bool]uint8{true: 1, false: 0}[on])
+	case ipc.CmdAudio:
+		v, ok := audioModes[req.Arg]
+		if !ok {
+			return ipc.Response{Error: "audio needs noise-cancelling, live or original"}
+		}
+		return c.setFeature(darwin.FeatAudio, v)
 	case ipc.CmdPosSave, ipc.CmdPosGo, ipc.CmdPosDelete:
 		return c.position(req.Cmd, strings.TrimSpace(req.Arg))
 	case ipc.CmdPark:
@@ -241,13 +311,19 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			return fail(darwin.ErrNotFound)
 		}
 		cfg := c.svc.Config()
+		var reset []int // controls to write back to the camera's default
 		switch {
 		case req.Arg == "all" && req.Value == nil:
+			for _, pc := range picture.Controls {
+				if o := cfg.Picture.Manual.Of(pc.ID); o.On && pc.ID > picture.Backlight && picture.Governor(pc.ID) == 0 {
+					reset = append(reset, pc.ID)
+				}
+			}
 			cfg.Picture.Manual = picture.Manual{}
 		case picture.ID(req.Arg) == 0:
-			return ipc.Response{Error: "picture-set needs brightness, contrast, saturation, sharpness or backlight"}
+			return ipc.Response{Error: "the camera has no picture control called " + privacy.Sanitize(req.Arg) + ". Run: pixyctl picture"}
 		case req.Value == nil:
-			*cfg.Picture.Manual.Of(picture.ID(req.Arg)) = picture.Override{}
+			reset = cfg.Picture.Manual.Clear(picture.ID(req.Arg))
 		default:
 			// The value must lie in the range the camera reports. It is
 			// clamped again when written.
@@ -263,9 +339,14 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			if !ok {
 				return ipc.Response{Error: "the camera does not have this picture control"}
 			}
-			*cfg.Picture.Manual.Of(id) = picture.Override{On: true, Value: int32(*req.Value)}
+			cfg.Picture.Manual.Set(id, int32(*req.Value))
 		}
 		c.svc.UpdateConfig(cfg)
+		for _, id := range reset {
+			if err := c.svc.ResetPicture(id); err != nil {
+				return fail(err)
+			}
+		}
 		resp := c.save(cfg)
 		resp.Picture = c.picture()
 		return resp
@@ -370,8 +451,12 @@ func (c *control) position(cmd, name string) ipc.Response {
 const (
 	menuStay      = 10
 	menuDashboard = 20
+	menuGesture   = 11
+	menuAudio     = 30  // plus 0 noise-cancelling, 1 live, 2 original
 	menuPosition  = 100 // plus the position's index
 )
+
+var menuAudioModes = [][2]string{{"noise-cancelling", "Noise cancelling"}, {"live", "Live"}, {"original", "Original"}}
 
 var menuModes = []string{"auto", "manual", "down", "privacy", "off"}
 
@@ -411,6 +496,16 @@ func (c *control) menu() (symbol, tip string, items []darwin.MenuItem) {
 		}
 		items = append(items, darwin.MenuItem{EndMenu: true})
 	}
+	if st.Gesture != "" {
+		items = append(items, darwin.MenuItem{Tag: menuGesture, Title: "Hand gestures", Checked: st.Gesture == "on", Disabled: st.HardwarePrivacy})
+	}
+	if st.AudioMode != "" {
+		items = append(items, darwin.MenuItem{Title: "Microphone sound", Submenu: true})
+		for i, m := range menuAudioModes {
+			items = append(items, darwin.MenuItem{Tag: menuAudio + i, Title: m[1], Checked: st.AudioMode == m[0], Disabled: st.HardwarePrivacy})
+		}
+		items = append(items, darwin.MenuItem{EndMenu: true})
+	}
 	items = append(items, darwin.MenuItem{Separator: true}, darwin.MenuItem{Tag: menuDashboard, Title: "Open dashboard"})
 	return symbol, "PIXY for macOS: " + head, items
 }
@@ -424,6 +519,11 @@ func (c *control) menuPicked(tag int, log *slog.Logger) {
 	case tag == menuStay:
 		on := !c.svc.Status().StayUp
 		resp = c.handle(ipc.Request{Cmd: ipc.CmdStayUp, On: &on})
+	case tag == menuGesture:
+		on := c.status().Gesture != "on"
+		resp = c.handle(ipc.Request{Cmd: ipc.CmdGesture, On: &on})
+	case tag >= menuAudio && tag < menuAudio+len(menuAudioModes):
+		resp = c.handle(ipc.Request{Cmd: ipc.CmdAudio, Arg: menuAudioModes[tag-menuAudio][0]})
 	case tag == menuDashboard:
 		if c.dash == nil {
 			return
@@ -639,6 +739,7 @@ func (c *control) status() *ipc.Status {
 			Active: p.Pan == cfg.OperatingPan && p.Tilt == cfg.OperatingTilt})
 	}
 	out.Away = c.svc.Away() && cfg.ParkOnLock
+	out.Gesture, out.AudioMode = c.features()
 	if out.Camera == "" {
 		out.Camera = "unknown"
 	}

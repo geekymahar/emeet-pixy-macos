@@ -417,6 +417,21 @@ func (s *Service) ApplyPicture() error {
 	return first
 }
 
+// ResetPicture writes one control back to the default the camera reports.
+func (s *Service) ResetPicture(control int) error {
+	s.mu.Lock()
+	on := s.cfg.Automation
+	s.mu.Unlock()
+	if !on {
+		return nil
+	}
+	r, err := s.hw.Picture(control)
+	if err != nil || r.Cur == r.Def || r.Min > r.Max {
+		return err
+	}
+	return s.hw.SetPicture(control, r.Def)
+}
+
 // NudgeStep is how far one press of a direction button moves the lens.
 const NudgeStep = 5 * ArcsecPerDegree
 

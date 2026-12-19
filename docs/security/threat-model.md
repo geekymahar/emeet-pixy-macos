@@ -128,3 +128,10 @@ Something that forwards the port off this Mac on purpose (an SSH tunnel, a rever
 - The lock rule listens for the system's "screen locked", "screen unlocked", "screens slept" and "screens woke" notices. It reads nothing about the user or the screen. Any local process can post the lock notice; the worst result is that the lens goes down, or comes back up under the normal rules.
 - The lock rule only lowers the lens. It never raises it from Privacy mode and does not touch a camera session.
 - The quality choice lives in the browser's storage for this page and changes only what the page asks the browser for.
+
+## More camera controls, gestures and audio mode (session 15)
+
+- The new picture controls are standard UVC controls from a fixed table; a request names a control, never a selector or bytes. Values are checked against the range the camera reports and clamped again when written.
+- Gesture and audio mode use two fixed commands with a fixed list of values (2 and 3 values). Anything else is refused before the control channel is opened.
+- Neither is sent when the mode is Off. Gesture and audio mode are also refused in Privacy mode.
+- The audio mode changes how the camera processes its microphone. It does not mute or unmute it, and the service still never opens an audio stream.

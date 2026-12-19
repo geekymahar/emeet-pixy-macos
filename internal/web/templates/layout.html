@@ -89,7 +89,12 @@
                 <input type="hidden" name="csrf" value="{{$.CSRF}}">
                 <input type="hidden" name="set" value="{{.Name}}">
                 <label for="c-{{.Name}}" title="{{.Help}}">{{.Label}}</label>
-                {{if .Toggle}}
+                {{if .Choices}}
+                <div class="slider-ctl">
+                  {{range .Choices}}<button type="submit" name="value" value="{{.Value}}" class="btn" aria-pressed="{{.On}}"{{if not $.CanPicture}} disabled{{end}}>{{.Label}}</button>
+                  {{end}}
+                </div>
+                {{else if .Toggle}}
                 <div class="slider-ctl">
                   <button type="submit" name="value" value="{{.Max}}" class="btn" aria-pressed="{{eq .Value .Max}}"{{if not $.CanPicture}} disabled{{end}}>On</button>
                   <button type="submit" name="value" value="{{.Min}}" class="btn" aria-pressed="{{eq .Value .Min}}"{{if not $.CanPicture}} disabled{{end}}>Off</button>
@@ -103,8 +108,28 @@
                 {{end}}
                 <div class="slider-mode">
                   <span>{{if .Manual}}by hand{{else}}auto{{end}}</span>
-                  <button type="submit" name="auto" value="{{.Name}}" class="btn btn-quiet"{{if or (not $.CanPicture) (not .Manual)}} disabled{{end}}>Auto</button>
+                  <button type="submit" name="auto" value="{{.Name}}" class="btn btn-quiet"{{if or (not $.CanPicture) (not .Manual)}} disabled{{end}}>{{.Reset}}</button>
                 </div>
+              </form>
+              {{end}}
+              {{if or .S.Gesture .S.AudioMode}}
+              <form method="post" action="/action" class="cam-feat">
+                <input type="hidden" name="csrf" value="{{.CSRF}}">
+                {{if .S.Gesture}}
+                <span title="The camera's own hand gestures. This tool only switches them on or off.">Hand gestures</span>
+                <div class="slider-ctl">
+                  <button type="submit" name="do" value="gesture-on" class="btn" aria-pressed="{{eq .S.Gesture "on"}}"{{if not .CanFeature}} disabled{{end}}>On</button>
+                  <button type="submit" name="do" value="gesture-off" class="btn" aria-pressed="{{eq .S.Gesture "off"}}"{{if not .CanFeature}} disabled{{end}}>Off</button>
+                </div>
+                {{end}}
+                {{if .S.AudioMode}}
+                <span title="How the camera processes its microphone, for every app.">Microphone sound</span>
+                <div class="slider-ctl">
+                  <button type="submit" name="do" value="audio-noise-cancelling" class="btn" aria-pressed="{{eq .S.AudioMode "noise-cancelling"}}"{{if not .CanFeature}} disabled{{end}}>Noise cancelling</button>
+                  <button type="submit" name="do" value="audio-live" class="btn" aria-pressed="{{eq .S.AudioMode "live"}}"{{if not .CanFeature}} disabled{{end}}>Live</button>
+                  <button type="submit" name="do" value="audio-original" class="btn" aria-pressed="{{eq .S.AudioMode "original"}}"{{if not .CanFeature}} disabled{{end}}>Original</button>
+                </div>
+                {{end}}
               </form>
               {{end}}
             </div>

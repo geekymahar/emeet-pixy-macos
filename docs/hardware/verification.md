@@ -315,6 +315,17 @@ The lock test used a notice posted by a test program, not a real lock of the Mac
 
 Picture quality is what the dashboard page asks the browser for (720p, 1080p or 4K). The page shows the size that actually arrived. No test here saw a picture, so which sizes this camera delivers to a browser is not verified.
 
+## Session 15 (2026-12-19): the camera's remaining controls, gestures, audio mode
+
+| # | Test | Kind | Result |
+|---|---|---|---|
+| 123 | Read range, default and current value of the eleven new UVC controls | real hardware (read only) | all eleven answer; ranges are in `protocol.md` |
+| 124 | Read the gesture switch and the audio mode | real hardware (read only) | gesture on, audio mode live; the raw answers match the layout in `protocol.md` |
+| 125 | Automatic switches and the values they govern; new controls left alone unless set by hand; values clamped | simulated | unit tests pass |
+| 126 | New sliders, switches, flicker choice, gesture and audio buttons on the page; disabled in Privacy mode | automated macOS | present; no sideways scroll at 1600 px |
+
+**Not tested: writing any of these.** The camera was in the Privacy mode the owner had chosen for the whole session, and this project does not write to a camera in Privacy mode to try things out. No zoom, focus, exposure, white balance, gain, hue, gamma, flicker, gesture or audio write has been sent yet. Until that is done these features are built but unverified.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -334,3 +345,4 @@ Picture quality is what the dashboard page asks the browser for (720p, 1080p or 
 15. The live picture, Mirror, and left and right seen in a real browser (session 13).
 16. The menu bar menu opened and used by hand; a real lock, screen sleep and unlock (session 14).
 17. Which picture sizes the browser gets from the camera at 1080p and 4K, and how smooth 4K is (session 14).
+18. Write tests for every control of session 15, with a person looking at the picture; whether each survives the lens going down and up, a new stream, and a replug; whether a gesture or audio write during a stream disturbs the stream; what each audio mode sounds like.

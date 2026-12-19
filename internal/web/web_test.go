@@ -58,6 +58,9 @@ func (b *fakeBackend) Do(r ipc.Request) ipc.Response {
 		return ipc.Response{OK: true, Picture: []ipc.PictureControl{
 			{Name: "brightness", Current: 128, Min: 0, Max: 255, Default: 128, Target: 140, Manual: true},
 			{Name: "backlight", Current: 1, Min: 1, Max: 2, Default: 1, Target: 1},
+			{Name: "zoom", Current: 100, Min: 100, Max: 150, Default: 100, Target: 100},
+			{Name: "focus-auto", Current: 1, Min: 0, Max: 1, Default: 1, Target: 1},
+			{Name: "flicker", Current: 1, Min: 0, Max: 2, Default: 1, Target: 1},
 		}}
 	}
 	return ipc.Response{OK: true}
@@ -765,5 +768,40 @@ func TestPositionsLockSettingAndQualityOnThePages(t *testing.T) {
 	c.do(http.MethodPost, "/settings", url.Values{"csrf": {c.csrf()}, "park_timeout_seconds": {"10"}}, opts{})
 	if len(b.saved) == 0 || b.saved[len(b.saved)-1].ParkOnLock || b.saved[len(b.saved)-1].MenuBar {
 		t.Fatal("unticked settings were not saved as off")
+	}
+}
+
+func TestNewCameraControlsGesturesAndAudioOnThePage(t *testing.T) {
+	c, b := signedIn(t)
+	b.mu.Lock()
+	b.status.Gesture, b.status.AudioMode = "on", "live"
+	b.mu.Unlock()
+	body := c.get("/").Body.String()
+	for _, want := range []string{
+		`id="c-zoom" name="value" min="100" max="150" value="100"`, ">Zoom<", ">Auto focus<",
+		`name="value" value="1" class="btn" aria-pressed="true">50 Hz`, `aria-pressed="false">60 Hz`,
+		`value="gesture-on" class="btn" aria-pressed="true"`, `value="audio-live" class="btn" aria-pressed="true"`, `value="audio-original" class="btn" aria-pressed="false"`,
+		`>Reset</button>`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	w := c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {"audio-original"}}, opts{})
+	got := b.done[len(b.done)-1]
+	if w.Code != http.StatusSeeOther || got.Cmd != ipc.CmdAudio || got.Arg != "original" {
+		t.Fatalf("audio: %d, sent %+v", w.Code, got)
+	}
+	c.do(http.MethodPost, "/action", url.Values{"csrf": {c.csrf()}, "do": {"gesture-off"}}, opts{})
+	if got = b.done[len(b.done)-1]; got.Cmd != ipc.CmdGesture || got.On == nil || *got.On {
+		t.Fatalf("gesture: sent %+v", got)
+	}
+
+	// In Privacy mode the two switches are shown but cannot be pressed.
+	b.mu.Lock()
+	b.status.HardwarePrivacy = true
+	b.mu.Unlock()
+	if body = c.get("/").Body.String(); !strings.Contains(body, `value="gesture-on" class="btn" aria-pressed="true" disabled`) {
+		t.Error("gesture switch must be disabled in Privacy mode")
 	}
 }

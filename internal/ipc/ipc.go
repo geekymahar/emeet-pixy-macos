@@ -44,6 +44,8 @@ const (
 	CmdPosSave    = "position-save"   // Arg: a name. Keeps the current lens position under it
 	CmdPosGo      = "position-go"     // Arg: a name. Makes it the saved position and moves there in Manual mode
 	CmdPosDelete  = "position-delete" // Arg: a name
+	CmdGesture    = "gesture"         // On: the camera's own hand gesture control
+	CmdAudio      = "audio"           // Arg: noise-cancelling, live or original
 	CmdHotkey     = "hotkey"          // Arg: a combination such as ctrl+opt+cmd+U, or empty for none
 )
 
@@ -121,6 +123,10 @@ type Status struct {
 	// Away: the Mac is locked or its screen sleeps, and the lens is kept
 	// down for that reason.
 	Away bool `json:"away,omitempty"`
+	// Gesture is "on", "off" or empty when it could not be read. AudioMode
+	// is "noise-cancelling", "live", "original" or empty.
+	Gesture   string `json:"gesture,omitempty"`
+	AudioMode string `json:"audio_mode,omitempty"`
 	// Hotkey is the keyboard shortcut as macOS writes it, or empty.
 	Hotkey string `json:"hotkey,omitempty"`
 }

@@ -70,6 +70,7 @@ typedef struct {
     uint8_t vcInterface;
     uint8_t cameraTerminal;
     bool hasPanTilt;
+    uint32_t ctControls;
     uint8_t processingUnit;
     uint32_t puControls;
 } Uvc;
@@ -112,6 +113,7 @@ static int uvcOpen(Uvc *u) {
             u->cameraTerminal = p[3];
             // bmControls bit 11: pan/tilt absolute.
             u->hasPanTilt = p[14] >= 2 && p[0] >= 17 && (p[16] & 0x08);
+            for (uint8_t i = 0; i < p[14] && i < 3 && 15 + i < p[0]; i++) u->ctControls |= (uint32_t)p[15 + i] << (8 * i);
         } else if (inVC && p[1] == 0x24 && p[2] == 0x05 && p[0] >= 10) {
             // Processing unit: bUnitID, bSourceID, wMaxMultiplier, bControlSize, bmControls.
             u->processingUnit = p[3];
@@ -210,37 +212,66 @@ int pixy_ptz_set(int32_t pan, int32_t tilt) {
 
 // ------------------------------------------------------- picture controls
 //
-// Standard UVC processing-unit controls (USB Video Class 1.5, section
-// 4.2.2.3). Each is a 2-byte value. Only the five below can be reached.
+// Standard UVC controls of the processing unit (USB Video Class 1.5, section
+// 4.2.2.3) and of the camera terminal (section 4.2.2.1). Only the controls
+// in this table can be reached, and each only if the camera's descriptor
+// says it has it.
+
+enum { kKindRange, kKindBool, kKindAEMode, kKindPowerLine };
 
 typedef struct {
-    uint8_t selector; // PU control selector
+    bool terminal;    // camera terminal (true) or processing unit (false)
+    uint8_t selector; // control selector
     uint8_t bit;      // bit in the unit's bmControls that says it exists
+    uint8_t len;      // bytes of data: 1, 2 or 4
     bool isSigned;
+    uint8_t kind;
 } PuControl;
 
 static const PuControl kPu[PIXY_PIC_COUNT] = {
-    [PIXY_PIC_BRIGHTNESS] = {0x02, 0, true},
-    [PIXY_PIC_CONTRAST] = {0x03, 1, false},
-    [PIXY_PIC_SATURATION] = {0x07, 3, false},
-    [PIXY_PIC_SHARPNESS] = {0x08, 4, false},
-    [PIXY_PIC_BACKLIGHT] = {0x01, 8, false},
+    [PIXY_PIC_BRIGHTNESS] = {false, 0x02, 0, 2, true, kKindRange},
+    [PIXY_PIC_CONTRAST] = {false, 0x03, 1, 2, false, kKindRange},
+    [PIXY_PIC_SATURATION] = {false, 0x07, 3, 2, false, kKindRange},
+    [PIXY_PIC_SHARPNESS] = {false, 0x08, 4, 2, false, kKindRange},
+    [PIXY_PIC_BACKLIGHT] = {false, 0x01, 8, 2, false, kKindRange},
+    [PIXY_PIC_ZOOM] = {true, 0x0B, 9, 2, false, kKindRange},           // CT_ZOOM_ABSOLUTE, 4.2.2.1.12
+    [PIXY_PIC_FOCUS_AUTO] = {true, 0x08, 17, 1, false, kKindBool},     // CT_FOCUS_AUTO, 4.2.2.1.9
+    [PIXY_PIC_FOCUS] = {true, 0x06, 5, 2, false, kKindRange},          // CT_FOCUS_ABSOLUTE, 4.2.2.1.6
+    [PIXY_PIC_EXPOSURE_AUTO] = {true, 0x02, 1, 1, false, kKindAEMode}, // CT_AE_MODE, 4.2.2.1.2
+    [PIXY_PIC_EXPOSURE] = {true, 0x04, 3, 4, false, kKindRange},       // CT_EXPOSURE_TIME_ABSOLUTE, 4.2.2.1.4
+    [PIXY_PIC_GAIN] = {false, 0x04, 9, 2, false, kKindRange},          // PU_GAIN, 4.2.2.3.5
+    [PIXY_PIC_WHITE_AUTO] = {false, 0x0B, 12, 1, false, kKindBool},    // PU_WHITE_BALANCE_TEMPERATURE_AUTO, 4.2.2.3.12
+    [PIXY_PIC_WHITE] = {false, 0x0A, 6, 2, false, kKindRange},         // PU_WHITE_BALANCE_TEMPERATURE, 4.2.2.3.11
+    [PIXY_PIC_HUE] = {false, 0x06, 2, 2, true, kKindRange},            // PU_HUE, 4.2.2.3.7
+    [PIXY_PIC_GAMMA] = {false, 0x09, 5, 2, false, kKindRange},         // PU_GAMMA, 4.2.2.3.10
+    [PIXY_PIC_FLICKER] = {false, 0x05, 10, 1, false, kKindPowerLine},  // PU_POWER_LINE_FREQUENCY, 4.2.2.3.6
 };
 
+enum { kGetRes = 0x84 };
+
+// One raw request for a control. v is in the device's own encoding.
 static IOReturn puReq(Uvc *u, uint8_t request, const PuControl *c, int32_t *v) {
-    uint8_t b[2] = {0};
-    if (request == kSetCur) OSWriteLittleInt16(b, 0, (uint16_t)*v);
+    uint8_t b[4] = {0};
+    if (request == kSetCur) {
+        if (c->len == 1) b[0] = (uint8_t)*v;
+        if (c->len == 2) OSWriteLittleInt16(b, 0, (uint16_t)*v);
+        if (c->len == 4) OSWriteLittleInt32(b, 0, (uint32_t)*v);
+    }
     IOUSBDevRequest r = {0};
     r.bmRequestType = (request & 0x80) ? 0xA1 : 0x21;
     r.bRequest = request;
     r.wValue = (uint16_t)(c->selector << 8);
-    r.wIndex = (uint16_t)((u->processingUnit << 8) | u->vcInterface);
-    r.wLength = sizeof(b);
+    r.wIndex = (uint16_t)(((c->terminal ? u->cameraTerminal : u->processingUnit) << 8) | u->vcInterface);
+    r.wLength = c->len;
     r.pData = b;
     IOReturn kr = (*u->vc)->ControlRequest(u->vc, 0, &r);
     if (kr == kIOReturnSuccess && request != kSetCur) {
-        uint16_t raw = OSReadLittleInt16(b, 0);
-        *v = c->isSigned ? (int32_t)(int16_t)raw : (int32_t)raw;
+        if (c->len == 1) *v = b[0];
+        if (c->len == 2) {
+            uint16_t raw = OSReadLittleInt16(b, 0);
+            *v = c->isSigned ? (int32_t)(int16_t)raw : (int32_t)raw;
+        }
+        if (c->len == 4) *v = (int32_t)OSReadLittleInt32(b, 0);
     }
     return kr;
 }
@@ -250,18 +281,52 @@ static int puOpen(Uvc *u, int control, const PuControl **c) {
     int rc = uvcOpen(u);
     if (rc != PIXY_OK) return rc;
     *c = &kPu[control];
-    if (!u->processingUnit || !(u->puControls & (1u << (*c)->bit))) {
+    uint32_t have = (*c)->terminal ? u->ctControls : u->puControls;
+    if (!((*c)->terminal ? u->cameraTerminal : u->processingUnit) || !(have & (1u << (*c)->bit))) {
         uvcClose(u);
         return PIXY_ERR_NOT_FOUND;
     }
     return PIXY_OK;
 }
 
+// The auto-exposure mode is a bit mask: 1 manual, 2 auto, 4 shutter
+// priority, 8 aperture priority. It is shown as 0 (by hand) or 1 (automatic).
+static int32_t aeIsAuto(int32_t raw) { return raw == 1 ? 0 : 1; }
+
 static int puRead(Uvc *u, const PuControl *c, pixy_range *out) {
-    IOReturn kr = puReq(u, kGetMin, c, &out->min);
-    if (kr == kIOReturnSuccess) kr = puReq(u, kGetMax, c, &out->max);
-    if (kr == kIOReturnSuccess) kr = puReq(u, kGetDef, c, &out->def);
-    if (kr == kIOReturnSuccess) kr = puReq(u, kGetCur, c, &out->cur);
+    IOReturn kr;
+    switch (c->kind) {
+    case kKindBool:
+        out->min = 0;
+        out->max = 1;
+        kr = puReq(u, kGetCur, c, &out->cur);
+        if (kr == kIOReturnSuccess && puReq(u, kGetDef, c, &out->def) != kIOReturnSuccess) out->def = 1;
+        out->cur = out->cur ? 1 : 0;
+        out->def = out->def ? 1 : 0;
+        break;
+    case kKindAEMode:
+        out->min = 0;
+        out->max = 1;
+        kr = puReq(u, kGetCur, c, &out->cur);
+        if (kr == kIOReturnSuccess) {
+            int32_t def = 0;
+            out->def = puReq(u, kGetDef, c, &def) == kIOReturnSuccess ? aeIsAuto(def) : 1;
+            out->cur = aeIsAuto(out->cur);
+        }
+        break;
+    case kKindPowerLine:
+        // Off, 50 Hz, 60 Hz. Cameras need not answer GET_MIN and GET_MAX here.
+        out->min = 0;
+        out->max = 2;
+        kr = puReq(u, kGetCur, c, &out->cur);
+        if (kr == kIOReturnSuccess && puReq(u, kGetDef, c, &out->def) != kIOReturnSuccess) out->def = out->cur;
+        break;
+    default:
+        kr = puReq(u, kGetMin, c, &out->min);
+        if (kr == kIOReturnSuccess) kr = puReq(u, kGetMax, c, &out->max);
+        if (kr == kIOReturnSuccess) kr = puReq(u, kGetDef, c, &out->def);
+        if (kr == kIOReturnSuccess) kr = puReq(u, kGetCur, c, &out->cur);
+    }
     return mapIOReturn(kr);
 }
 
@@ -288,7 +353,21 @@ int pixy_picture_set(int control, int32_t value) {
         } else {
             if (value < r.min) value = r.min;
             if (value > r.max) value = r.max;
-            rc = mapIOReturn(puReq(&u, kSetCur, c, &value));
+            if (c->kind == kKindAEMode) {
+                // By hand is mode 1. Automatic is a mode the camera says it
+                // supports (GET_RES): aperture priority, else full auto,
+                // else shutter priority.
+                int32_t modes = 0;
+                if (value == 0) {
+                    value = 1;
+                } else if (puReq(&u, kGetRes, c, &modes) != kIOReturnSuccess) {
+                    rc = PIXY_ERR_IO;
+                } else {
+                    value = (modes & 8) ? 8 : (modes & 2) ? 2 : (modes & 4) ? 4 : 0;
+                    if (!value) rc = PIXY_ERR_IO;
+                }
+            }
+            if (rc == PIXY_OK) rc = mapIOReturn(puReq(&u, kSetCur, c, &value));
         }
     }
     uvcClose(&u);
@@ -366,23 +445,30 @@ static void hidInput(void *ctx, IOReturn result, void *sender, IOHIDReportType t
     CFRunLoopStop(CFRunLoopGetCurrent());
 }
 
-int pixy_mode_get(uint8_t *mode) {
+// Sends a query and waits for the report that starts with the same four
+// bytes. The answer's value is the last byte of its payload: byte 7 holds
+// the payload length and the payload starts at byte 8.
+static int hidQuery(const uint8_t *query, size_t n, uint8_t *value) {
     Hid h;
     int rc = hidOpen(&h);
     if (rc != PIXY_OK) return rc;
-    const uint8_t query[4] = {0x09, 0x01, 0x01, 0x01};
     HidWait w = {0};
     memcpy(w.want, query, 4);
     uint8_t buf[64];
     IOHIDDeviceRegisterInputReportCallback(h.dev, buf, sizeof(buf), hidInput, &w);
     IOHIDDeviceScheduleWithRunLoop(h.dev, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
-    rc = hidSend(&h, query, sizeof(query));
+    rc = hidSend(&h, query, n);
     if (rc == PIXY_OK) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.7, false);
-        if (w.got) {
-            *mode = w.data[8];
-        } else {
+        if (!w.got) {
             rc = PIXY_ERR_TIMEOUT;
+        } else {
+            CFIndex at = 8 + (w.data[7] ? w.data[7] - 1 : 0);
+            if (at >= w.len) {
+                rc = PIXY_ERR_IO;
+            } else {
+                *value = w.data[at];
+            }
         }
     }
     IOHIDDeviceRegisterInputReportCallback(h.dev, buf, sizeof(buf), NULL, NULL);
@@ -391,14 +477,13 @@ int pixy_mode_get(uint8_t *mode) {
     return rc;
 }
 
-int pixy_mode_set(uint8_t mode) {
-    if (mode > 2) return PIXY_ERR_ARG;
+// Upstream's verified sequence: 9-byte config, 200 ms pause, 4-byte commit.
+static int hidConfig(uint8_t iface, uint8_t value) {
     Hid h;
     int rc = hidOpen(&h);
     if (rc != PIXY_OK) return rc;
-    // Upstream's verified sequence: 9-byte config, 200 ms pause, 4-byte commit.
-    const uint8_t config[9] = {0x09, 0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, mode};
-    const uint8_t commit[4] = {0x09, 0x01, 0x01, 0x01};
+    const uint8_t config[9] = {0x09, iface, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, value};
+    const uint8_t commit[4] = {0x09, iface, 0x01, iface};
     rc = hidSend(&h, config, sizeof(config));
     if (rc == PIXY_OK) {
         usleep(200000);
@@ -406,6 +491,34 @@ int pixy_mode_set(uint8_t mode) {
     }
     hidClose(&h);
     return rc;
+}
+
+int pixy_mode_get(uint8_t *mode) {
+    const uint8_t query[4] = {0x09, 0x01, 0x01, 0x01};
+    return hidQuery(query, sizeof(query), mode);
+}
+
+int pixy_mode_set(uint8_t mode) {
+    if (mode > 2) return PIXY_ERR_ARG;
+    return hidConfig(0x01, mode);
+}
+
+int pixy_feature_get(int feature, uint8_t *value) {
+    if (feature == PIXY_FEAT_GESTURE) {
+        const uint8_t query[9] = {0x09, 0x04, 0x02, 0x01, 0x00, 0x01, 0x00, 0x01, 0x02};
+        return hidQuery(query, sizeof(query), value);
+    }
+    if (feature == PIXY_FEAT_AUDIO) {
+        const uint8_t query[4] = {0x09, 0x05, 0x00, 0x04};
+        return hidQuery(query, sizeof(query), value);
+    }
+    return PIXY_ERR_ARG;
+}
+
+int pixy_feature_set(int feature, uint8_t value) {
+    if (feature == PIXY_FEAT_GESTURE && value <= 1) return hidConfig(0x04, value);
+    if (feature == PIXY_FEAT_AUDIO && value >= 1 && value <= 3) return hidConfig(0x05, value);
+    return PIXY_ERR_ARG;
 }
 
 // ------------------------------------------------------------------ CoreMediaIO

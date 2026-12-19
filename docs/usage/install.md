@@ -191,3 +191,16 @@ On by default. When you lock the Mac or its screen sleeps, the lens goes down at
 ## Picture quality on the dashboard
 
 The choice on the picture (720p, 1080p, 4K) is what the page asks the browser for; the size that arrived is shown under the badge. It affects only the dashboard picture. Meeting apps choose their own quality. 4K uses more of the Mac's processor, and the browser may deliver less than you asked for.
+
+## More camera controls
+
+Adjust on the picture also has the camera's other controls: zoom (100 to 150, which is 1.0x to 1.5x), auto focus and focus, auto exposure, exposure and gain, auto white balance and white balance, hue, gamma, and the flicker filter (Off, 50 Hz, 60 Hz).
+
+- They are settings inside the camera, so every app gets the result.
+- The tool leaves them as the camera has them until you change one. Reset puts a control back to the camera's default.
+- Moving focus, exposure, gain or white balance switches the matching automatic control off. Auto switches it back on.
+- From the command line: `pixyctl picture` lists them, `pixyctl picture set zoom 130` sets one, `pixyctl picture set zoom auto` resets it.
+
+## Hand gestures and microphone sound
+
+At the bottom of Adjust, in the menu bar menu, and as `pixyctl gesture on|off` and `pixyctl audio noise-cancelling|live|original`. Gestures are the camera's own; the tool only switches them on or off. The microphone sound mode is how the camera processes its microphone for every app. Both are off limits in Privacy mode and when the mode is Off.

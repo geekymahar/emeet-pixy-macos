@@ -51,7 +51,18 @@ enum {
     PIXY_PIC_SATURATION = 3,
     PIXY_PIC_SHARPNESS = 4,
     PIXY_PIC_BACKLIGHT = 5, // backlight compensation
-    PIXY_PIC_COUNT = 6,
+    PIXY_PIC_ZOOM = 6,
+    PIXY_PIC_FOCUS_AUTO = 7,    // 0 by hand, 1 automatic
+    PIXY_PIC_FOCUS = 8,
+    PIXY_PIC_EXPOSURE_AUTO = 9, // 0 by hand, 1 automatic
+    PIXY_PIC_EXPOSURE = 10,     // exposure time, units of 0.1 ms
+    PIXY_PIC_GAIN = 11,
+    PIXY_PIC_WHITE_AUTO = 12, // 0 by hand, 1 automatic
+    PIXY_PIC_WHITE = 13,      // colour temperature in kelvin
+    PIXY_PIC_HUE = 14,
+    PIXY_PIC_GAMMA = 15,
+    PIXY_PIC_FLICKER = 16, // power line frequency: 0 off, 1 50 Hz, 2 60 Hz
+    PIXY_PIC_COUNT = 17,
 };
 typedef struct {
     int32_t cur, min, max, def;
@@ -62,6 +73,14 @@ int pixy_picture_set(int control, int32_t value);   // clamped to the device ran
 // Camera mode over vendor HID: 0 idle, 1 tracking, 2 privacy (3 is read-only standby).
 int pixy_mode_get(uint8_t *mode);
 int pixy_mode_set(uint8_t mode); // accepts 0, 1, 2 only
+
+// Two more settings on the same vendor HID channel.
+enum {
+    PIXY_FEAT_GESTURE = 1, // 0 off, 1 on
+    PIXY_FEAT_AUDIO = 2,   // 1 noise cancelling, 2 live, 3 original
+};
+int pixy_feature_get(int feature, uint8_t *value);
+int pixy_feature_set(int feature, uint8_t value); // values outside the list above are refused
 
 // Is any app using the physical camera? 1 yes, 0 no, -1 unknown or absent.
 // Reads a CoreMediaIO property; never opens a capture session.

@@ -93,3 +93,37 @@ func TestNewLooksStayInsideTheRange(t *testing.T) {
 		}
 	}
 }
+
+func TestSwitchesAndTheValuesTheyGovern(t *testing.T) {
+	var m Manual
+	m.Set(Exposure, 300)
+	m.Set(Gain, 12)
+	if !m.ExposureAuto.On || m.ExposureAuto.Value != 0 {
+		t.Fatal("setting exposure by hand must switch automatic exposure off")
+	}
+	// Automatic back on releases exposure and gain.
+	m.Set(ExposureAuto, 1)
+	if m.Exposure.On || m.Gain.On {
+		t.Fatal("automatic exposure on must release exposure and gain")
+	}
+	m.Set(Focus, 40)
+	if got := m.Clear(Focus); len(got) != 1 || got[0] != FocusAuto || m.Focus.On || m.FocusAuto.On {
+		t.Fatalf("clearing focus must hand back the focus switch too: %v", got)
+	}
+	m.Set(Zoom, 200)
+	if got := m.Clear(Zoom); len(got) != 1 || got[0] != Zoom || m.Zoom.On {
+		t.Fatalf("clearing zoom: %v", got)
+	}
+	m.Set(Brightness, 150)
+	if got := m.Clear(Brightness); got != nil || m.Brightness.On {
+		t.Fatalf("clearing brightness returns it to the looks: %v", got)
+	}
+	// Left alone unless set by hand.
+	r := Range{Cur: 250, Min: 100, Max: 400, Def: 100}
+	if Target(Zoom, r, Look{}) != 250 {
+		t.Fatal("zoom must be left as the camera has it")
+	}
+	if Target(Zoom, r, Look{Manual: Manual{Zoom: Override{On: true, Value: 999}}}) != 400 {
+		t.Fatal("a zoom set by hand must be clamped to the range")
+	}
+}

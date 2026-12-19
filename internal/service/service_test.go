@@ -497,7 +497,7 @@ func TestPictureLookIsAppliedAndRemoved(t *testing.T) {
 	cfg.Picture = picture.Look{StudioLight: true, Soften: true}
 	s.UpdateConfig(cfg)
 	st := s.PictureStatus()
-	if len(st) != 5 {
+	if len(st) != len(picture.Controls) {
 		t.Fatalf("%d controls reported", len(st))
 	}
 	for _, r := range st {
