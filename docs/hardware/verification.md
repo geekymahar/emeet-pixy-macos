@@ -289,7 +289,12 @@ Not checked, and nobody but the owner can check them: pressing the keyboard shor
 | 113 | Status to Settings and back | automated macOS | the same video element stays in the page across the change and across form posts; address and title change; no sideways scroll at 375 px |
 | 114 | Page opened in Lens down mode | automated macOS | the page starts no camera stream and says why; the button to turn the picture on is hidden |
 
-Not checked: the live picture itself, the Mirror switch seen in a picture, and whether left and right now feel correct. The test browser blocks camera access, so only the refusal path ran. The left and right swap rests on the owner's report that the arrows were inverted in the unmirrored picture. A combination that only one app uses in its own menus is not detected by the shortcut check (macOS offers no list of those).
+| 115 | Left and right arrows in Manual mode, seen by the owner in the live picture | real hardware, owner's report | correct after the swap |
+| 116 | Picture column on the right with its controls on the picture | automated macOS | column stays in view after scrolling 600 px; badge reads "Manual: 10° right, 20° down"; Adjust opens the picture settings over the picture; no sideways scroll at 1600 px |
+
+"AI tracking on" on the badge means: the mode is Automatic and an app is using the camera, which is when this software has switched the camera's own face tracking on. It is not a reading of whether the camera has found a face.
+
+Not checked by this project's tests: the live picture itself and the Mirror switch seen in a picture. The test browser blocks camera access, so only the refusal path ran. The left and right swap rests on the owner's report that the arrows were inverted in the unmirrored picture. A combination that only one app uses in its own menus is not detected by the shortcut check (macOS offers no list of those).
 
 Finding: the camera does not report where its tracking has moved the lens (it answers with the last position it was sent, as in test 27), so the page shows no lens position in Automatic mode.
 

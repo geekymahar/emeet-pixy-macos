@@ -11,10 +11,10 @@ main { flex: 1; padding-block: var(--space-lg) var(--space-2xl); }
 .stack > * + * { margin-top: var(--space-lg); }
 /* Full width, by the owner's request: the picture column and the page column share the window. */
 .container { max-width: none; }
-.shell { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--space-lg); align-items: start; }
-.camera { display: grid; gap: var(--space-lg); min-width: 0; }
-.camera > .stack { min-width: 0; }
-#cam { position: sticky; top: var(--space-md); z-index: 1; overflow: hidden; }
+.shell { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: var(--space-lg); align-items: start; }
+/* The picture column is on the right and stays in view as one piece, so nothing can slide under it. */
+.camera { order: 2; min-width: 0; position: sticky; top: var(--space-md); }
+#cam { overflow: hidden; }
 #view { min-width: 0; }
 
 /* Top bar */
@@ -71,23 +71,6 @@ main { flex: 1; padding-block: var(--space-lg) var(--space-2xl); }
 .btn-primary:disabled { background: var(--color-accent); border-color: var(--color-accent); }
 .btn[aria-pressed="true"] { background: var(--color-accent-soft); border-color: var(--color-accent); color: var(--color-accent); }
 .btn[aria-pressed="true"]:disabled { background: var(--color-accent-soft); }
-.lens h3 { font-size: var(--text-title); letter-spacing: 0; line-height: 1.3; }
-.lens-text p { color: var(--color-muted); font-size: var(--text-sm); margin-top: var(--space-3xs); max-width: 46ch; }
-.lens-text .why { color: var(--color-warn); }
-.lens-text .note { color: var(--color-ink); margin-top: var(--space-sm); border-radius: var(--radius-card); }
-.lens-text .lens-hint { margin-top: var(--space-sm); }
-.seg { display: flex; gap: var(--space-xs); margin-top: var(--space-sm); }
-.dials { display: flex; gap: var(--space-md); margin: 0; }
-.dial { display: grid; justify-items: center; gap: var(--space-2xs); }
-.dial svg { width: 112px; height: 112px; }
-.dial figcaption { display: grid; justify-items: center; color: var(--color-muted); font-size: var(--text-sm); }
-.dial figcaption span { color: var(--color-ink); font-family: var(--font-outlier); }
-.dial-arc { fill: none; stroke: var(--color-rule-2); stroke-width: 2; stroke-linecap: round; }
-.dial-tick { stroke: var(--color-muted); stroke-width: 2; stroke-linecap: round; }
-.dial-body { fill: var(--color-paper-3); stroke: var(--color-rule-2); stroke-width: 2; }
-.dial-beam { fill: var(--color-accent-soft); stroke: none; }
-.dial-eye { fill: var(--color-accent); }
-.joy { display: grid; justify-items: center; gap: var(--space-sm); }
 .joy-pad { display: grid; grid-template-columns: repeat(3, var(--control)); grid-template-rows: repeat(3, var(--control)); gap: var(--space-2xs); }
 .joy-btn { position: relative; display: grid; place-items: center; border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: transparent; color: var(--color-ink); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), border-color var(--dur-micro) var(--ease-out), transform var(--dur-micro) var(--ease-out); }
 .joy-btn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -169,33 +152,52 @@ footer .container { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--s
   .bar nav a, .btn-quiet { padding-inline: var(--space-xs); }
   .reading-value { font-size: var(--text-2xl); }
 }
-@media (max-width: 860px) {
-    .joy { justify-items: start; }
-  }
-@media (max-width: 860px) {
-      .slider-mode { justify-content: flex-start; }
-}
-/* The live picture */
-.preview { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; background: var(--color-paper-3); }
-.preview video { width: 100%; height: 100%; object-fit: contain; display: block; }
-.is-mirrored .preview video { transform: scaleX(-1); }
-.preview p { color: var(--color-muted); font-size: var(--text-sm); max-width: 44ch; padding: var(--space-md); text-align: center; }
-.lens { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: var(--space-lg); align-items: center; padding: var(--space-md) var(--space-lg); }
-.lens-text p + p { margin-top: var(--space-xs); }
-.slider { display: grid; grid-template-columns: 9rem minmax(0, 1fr) auto; gap: var(--space-sm) var(--space-md); align-items: center; padding: var(--space-xs) var(--space-lg); }
 .modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); gap: var(--space-sm); padding: var(--space-md) var(--space-lg) var(--space-lg); }
 .row-stack { grid-template-columns: minmax(0, 1fr); }
 .hotkey-now { color: var(--color-ink); }
 .hotkey-now span { color: var(--color-warn); }
 kbd { font-family: var(--font-outlier); font-size: var(--text-sm); padding: var(--space-3xs) var(--space-xs); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-3); }
 .js #combo, .js .hotkey-save { display: none; }
+/* The live picture. Without the script the controls sit under the picture area in normal flow. */
+.preview { position: relative; display: grid; background: var(--color-paper-3); }
+.preview video { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: contain; display: block; }
+.is-mirrored .preview video { transform: scaleX(-1); }
+.preview > p { color: var(--color-muted); font-size: var(--text-sm); max-width: 44ch; padding: var(--space-lg); text-align: center; justify-self: center; align-self: center; }
+#controls { display: grid; gap: var(--space-md); padding: var(--space-md); }
+.cam-tools, .cam-looks { display: flex; flex-wrap: wrap; gap: var(--space-xs); }
+.cam-badge { justify-self: start; padding: var(--space-2xs) var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); font-size: var(--text-sm); font-weight: 600; }
+.cam-badge[data-tone="live"] { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.cam-badge[data-tone="ok"] { font-family: var(--font-outlier); font-weight: 500; }
+.cam-badge[data-tone="quiet"] { color: var(--color-ink-2); }
+.joy { display: grid; justify-items: center; gap: var(--space-xs); justify-self: start; }
+.cam-adjust { display: grid; gap: var(--space-sm); }
+.slider { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) auto; gap: var(--space-xs) var(--space-sm); align-items: center; }
+.cam-note { padding: var(--space-sm) var(--space-lg); color: var(--color-muted); font-size: var(--text-sm); max-width: none; }
+
+/* With the script: the controls lie on the picture. */
+.js .preview { aspect-ratio: 16 / 9; min-height: 22rem; width: 100%; }
+.js .preview > p { grid-area: 1 / 1; }
+.js #controls { position: absolute; inset: 0; padding: 0; display: block; pointer-events: none; }
+.js #controls > * { position: absolute; pointer-events: auto; }
+.js .cam-badge { top: var(--space-sm); left: var(--space-sm); box-shadow: 0 1px 2px var(--color-shadow), 0 4px 12px var(--color-shadow); }
+.js .cam-tools { top: var(--space-sm); right: var(--space-sm); justify-content: flex-end; }
+.js .joy { right: var(--space-sm); bottom: var(--space-sm); justify-items: end; }
+.js #controls .btn, .js #controls .joy-btn { background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow), 0 4px 12px var(--color-shadow); }
+.js #controls .btn:hover, .js #controls .joy-btn:hover { background: var(--color-paper-3); }
+.js #controls .btn[aria-pressed="true"] { background: var(--color-accent-soft); }
+.js #controls .btn:disabled, .js #controls .joy-btn:disabled { background: var(--color-paper-2); }
+.js .cam-adjust { display: none; left: var(--space-sm); bottom: var(--space-sm); top: calc(var(--space-sm) + var(--control) + var(--space-sm)); width: min(24rem, calc(100% - 12rem)); align-content: start; overflow-y: auto; padding: var(--space-sm); border: var(--rule-hair) solid var(--color-rule-2); border-radius: var(--radius-pill); background: var(--color-paper-2); box-shadow: 0 1px 2px var(--color-shadow), 0 8px 24px var(--color-shadow); }
+.js .is-adjusting .cam-adjust { display: grid; }
+.js #controls .cam-adjust .btn { box-shadow: none; min-width: 0; padding-inline: var(--space-sm); }
+.js .cam-adjust .slider { grid-template-columns: 5.5rem minmax(0, 1fr) auto; }
+.js .cam-adjust .slider-mode span { display: none; }
+
 @media (max-width: 70rem) {
   .shell { grid-template-columns: minmax(0, 1fr); }
-  #cam { position: static; }
+  .camera { order: 0; position: static; }
 }
 @media (max-width: 40rem) {
-  .lens { grid-template-columns: minmax(0, 1fr); justify-items: start; }
-  .joy { justify-items: start; }
+  .js .preview { min-height: 26rem; }
+  .js .cam-adjust { width: calc(100% - var(--space-sm) * 2); }
   .slider { grid-template-columns: minmax(0, 1fr); }
-  .slider-mode { justify-content: flex-start; }
 }

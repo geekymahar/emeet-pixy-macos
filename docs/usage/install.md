@@ -140,12 +140,12 @@ The older commands (`pixyctl park`, `wake`, `privacy`, `framing`, `automation`) 
 
 ## The live picture
 
-The left side of the dashboard shows the camera's picture, and it stays there when you change between Status and Settings. Your browser asks for camera permission the first time. The picture does not pass through the service and is not stored.
+The right side of the dashboard shows the camera's picture. It stays in view when you scroll and when you change between Status and Settings. Its controls lie on the picture: a badge that says what the lens is doing ("AI tracking on" while the camera follows you in Automatic mode, or the lens position in Manual), the Adjust, Mirror and picture on/off buttons, and in Manual mode the arrows with Save position. Your browser asks for camera permission the first time. The picture does not pass through the service and is not stored.
 
 - It runs only while the dashboard is the tab in front. While it runs the camera counts as in use, so the lens stays up. Change to another tab or press "Turn picture off" and the lens goes down after the delay.
 - In Privacy and Lens down mode there is no picture, because starting the camera would end those modes.
 - Mirror flips this picture only. Apps get the normal picture. The left and right arrows follow what you see.
-- Under the picture: the arrows and Save position (Manual mode only), the looks (Studio light, Brighter, Low light, Vivid, Soften) and a slider each for brightness, contrast, saturation and sharpness, plus backlight compensation. A control you move is set by hand until you press Auto.
+- Adjust opens the picture settings over the picture: the looks (Studio light, Brighter, Low light, Vivid, Soften) and a slider each for brightness, contrast, saturation and sharpness, plus backlight compensation. A control you move is set by hand until you press Auto. Esc closes it.
 - In Automatic mode the camera steers the lens itself and does not report where it points, so no position is shown and there are no arrows. Choosing Manual moves the lens to your saved position.
 
 ## Dashboard address

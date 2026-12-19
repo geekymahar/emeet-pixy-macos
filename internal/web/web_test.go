@@ -449,8 +449,8 @@ func TestStatusPageShowsStateAndCapabilities(t *testing.T) {
 	b.mu.Unlock()
 	body = c.get("/").Body.String()
 	if !strings.Contains(body, "Connect the camera") || !tile(body, "down", `aria-pressed="false" disabled`) || !tile(body, "off", `aria-pressed="false">`) ||
-		!strings.Contains(body, `value="move-up" class="joy-btn joy-up" aria-label="Up" disabled`) {
-		t.Error("no camera: every mode but Off, and the arrows, must be disabled")
+		strings.Contains(body, "joy-btn") {
+		t.Error("no camera: every mode but Off must be disabled, and there must be no arrows")
 	}
 
 	b.mu.Lock()

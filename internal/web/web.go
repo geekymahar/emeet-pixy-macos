@@ -449,6 +449,33 @@ func (s *Server) base(id, title, page string) map[string]any {
 		"PanRot": st.PanDegrees, "TiltRot": -st.TiltDegrees,
 		"PanWords": panWords(st.PanDegrees), "TiltWords": tiltWords(st.TiltDegrees),
 	}
+	// The badge on the picture says in a few words what the lens is doing.
+	// "AI tracking" is the camera's own face tracking; this software only
+	// switches it on and off.
+	d["ShowPad"] = st.DeviceConnected && st.Mode == "manual"
+	badge, tone, note := "Camera not connected", "quiet", "Connect the camera to see and place the picture."
+	switch {
+	case !st.DeviceConnected:
+	case st.Mode == "auto" && st.State == "active":
+		badge, tone = "AI tracking on", "live"
+		note = "The camera follows your face by itself. It does not report where the lens points, so there is no position to show and nothing to steer. Choose Manual to place the lens yourself."
+	case st.Mode == "auto":
+		badge, tone = "AI tracking ready", "quiet"
+		note = "The camera follows your face as soon as the camera is on. It does not report where the lens points, so there is no position to show. Choose Manual to place the lens yourself."
+	case st.Mode == "manual" && st.Parked:
+		badge = "Manual: lens down"
+		note = "The lens is down. It can be placed when it is up: turn the picture on, or choose Lens stays up."
+	case st.Mode == "manual":
+		badge, tone = "Manual: "+panWords(st.PanDegrees)+", "+tiltWords(st.TiltDegrees), "ok"
+		note = "Each press of an arrow turns the lens 5 degrees, the way you see it in the picture. Save position makes this the place the lens returns to."
+	case st.Mode == "down":
+		badge, note = "Lens down", "The arrows are off in Lens down mode."
+	case st.Mode == "privacy":
+		badge, note = "Privacy", "The arrows are off in Privacy mode."
+	case st.Mode == "off":
+		badge, note = "Off", "The arrows are off because the mode is Off. The picture settings are not sent to the camera either."
+	}
+	d["Badge"], d["BadgeTone"], d["CamNote"] = badge, tone, note+" The picture is shown by your browser only while this page is in front; it is not stored and does not leave this Mac. While it is on, the lens stays up."
 	// The live picture starts a camera stream. In these modes a stream
 	// would work against the mode, so the page does not start one.
 	switch {

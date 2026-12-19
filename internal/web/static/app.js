@@ -48,8 +48,14 @@
         if (a.getAttribute("data-page") === page) { a.setAttribute("aria-current", "page"); } else { a.removeAttribute("aria-current"); }
       });
     }
-    if (!dragging) { part("controls").replaceWith(doc.adoptNode(nc)); }
-    else { part("controls").setAttribute("data-sig", nc.getAttribute("data-sig")); }
+    if (!dragging) {
+      var panel = part("adjust");
+      var top = panel ? panel.scrollTop : 0;
+      part("controls").replaceWith(doc.adoptNode(nc));
+      if (part("adjust")) { part("adjust").scrollTop = top; }
+      var note = next.getElementById("camnote");
+      if (note && part("camnote")) { part("camnote").replaceWith(doc.adoptNode(note)); }
+    } else { part("controls").setAttribute("data-sig", nc.getAttribute("data-sig")); }
     refocus(key);
     after();
     return true;
@@ -226,6 +232,11 @@
   function paint() {
     var reason = why();
     cam.classList.toggle("is-mirrored", part("controls").getAttribute("data-mirror") === "true");
+    var adjust = doc.querySelector("[data-adjust]");
+    if (adjust) {
+      adjust.hidden = false;
+      adjust.setAttribute("aria-pressed", String(cam.classList.contains("is-adjusting")));
+    }
     var button = doc.querySelector("[data-preview-toggle]");
     if (button) {
       button.hidden = !!reason;
@@ -249,6 +260,15 @@
     want(on);
     if (!on) { stop(); }
     sync();
+  });
+  // The picture settings open over the picture and stay open across updates.
+  doc.addEventListener("click", function (e) {
+    if (!e.target.closest || !e.target.closest("[data-adjust]")) { return; }
+    cam.classList.toggle("is-adjusting");
+    paint();
+  });
+  doc.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && !recording && cam.classList.contains("is-adjusting")) { cam.classList.remove("is-adjusting"); paint(); }
   });
   doc.addEventListener("visibilitychange", function () { sync(); poll(); });
   window.addEventListener("pagehide", stop);
