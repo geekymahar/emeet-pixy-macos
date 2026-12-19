@@ -21,17 +21,50 @@ var version = "0.0.0-dev"
 
 const usage = `pixyctl - control PIXY for macOS
 
-Usage:
-  pixyctl status [--json]    show the service and camera state
-  pixyctl devices            show the connected camera (no serial numbers)
+PIXY for macOS is a background service, pixyd. It lowers the lens when no app
+uses the camera and raises it when one does. pixyctl talks to that service.
+
+The service
+  It starts by itself when you log in. To run it by hand:
+  pixyctl service status     is it running?
+  pixyctl service start      start it now
+  pixyctl service stop       stop it. The lens is raised first, so the camera
+                             is not left facing down. It starts again at the
+                             next login.
+  pixyctl service restart    stop and start, for example after a problem
+  pixyctl service install    add the start-at-login entry (the install script
+                             does this; no admin rights needed)
+  pixyctl service uninstall  stop it and remove the start-at-login entry
+  If a command says the service is not running: pixyctl service start
+  The log is in ~/Library/Logs/PixyForMacOS/pixyd.log
+
+See what is happening
+  pixyctl status [--json]    the service and camera state, and the mode
+  pixyctl devices            the connected camera (no serial numbers)
+  pixyctl doctor             check the installation (safe to share)
+  pixyctl dashboard [--print]
+                             open the web page, http://pixy.localhost:8377
+                             (this Mac only; --print just shows the address)
+  pixyctl version
+
+Choose how the camera behaves
+  pixyctl mode auto|manual|down|privacy|off
+                             auto     the camera follows your face
+                             manual   the lens holds your saved position
+                             down     the lens stays down, microphone on
+                             privacy  the camera's own privacy mode,
+                                      microphone muted
+                             off      the service sends nothing to the camera
+  pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
+  pixyctl shortcuts install  add "Camera up" and "Camera down" to Apple's
+                             Shortcuts app, which makes them Siri phrases
+  A keyboard shortcut for stay-up is set on the dashboard's Settings page.
+
+Move the lens and tune the picture
   pixyctl park               Smart Parking: tilt the lens down now
-  pixyctl wake               raise the lens to its operating position
-  pixyctl privacy on|off     the camera's own hardware Privacy Mode
-  pixyctl framing auto|manual
-                             auto: the camera finds your face and keeps it centred
-                             manual: the lens stays where you put it
+  pixyctl wake               raise the lens to its saved position
   pixyctl move left|right|up|down|center
-                             move the lens 5 degrees (for manual framing)
+                             move the lens 5 degrees
   pixyctl save-position      use the current lens position after every wake
   pixyctl look brighter|studio|soft|vivid|lowlight on|off
                              picture looks, done by the camera itself
@@ -39,21 +72,12 @@ Usage:
   pixyctl picture set NAME VALUE|auto
                              set brightness, contrast, saturation, sharpness
                              or backlight by hand; "auto" hands it back
-  pixyctl mode auto|manual|down|privacy|off
-                             the one choice: follow your face, hold your saved
-                             position, keep the lens down (microphone on),
-                             the camera's privacy mode (microphone muted), or
-                             send nothing to the camera
-  pixyctl shortcuts install  add "Camera up" and "Camera down" to Apple's
-                             Shortcuts app, which makes them Siri phrases
-  pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
-  pixyctl automation on|off  the master switch. Off: the service keeps running
-                             but sends nothing to the camera
-  pixyctl dashboard [--print]  open the local web page (--print shows its address)
-  pixyctl service install|uninstall|start|stop|restart|status
-                             run pixyd at login (per-user, no admin rights)
-  pixyctl doctor             check the installation (safe to share)
-  pixyctl version
+
+Single switches (the mode command sets these for you)
+  pixyctl privacy on|off     the camera's own hardware Privacy Mode
+  pixyctl framing auto|manual
+                             follow your face, or stay where the lens was put
+  pixyctl automation on|off  the master switch; "off" is the same as mode off
 
 Smart Parking and Privacy Mode are different things:
   park     points the lens down at the desk. The microphone stays on and any app
@@ -61,7 +85,9 @@ Smart Parking and Privacy Mode are different things:
   privacy  is the camera firmware's own mode. Automation never turns it off,
            and "wake" does not override it. Only "privacy off" does.
 
-The microphone is not changed by any of these commands.
+Settings and the remembered state are kept in
+~/Library/Application Support/PixyForMacOS/. To remove everything, run
+scripts/uninstall.sh from the project folder.
 `
 
 func main() {
@@ -249,7 +275,7 @@ func simple(sock string, req ipc.Request, okText string, out, errOut io.Writer) 
 
 func explain(err error) string {
 	if errors.Is(err, ipc.ErrNotRunning) {
-		return "pixyd is not running."
+		return "pixyd is not running. Start it with: pixyctl service start"
 	}
 	return err.Error()
 }

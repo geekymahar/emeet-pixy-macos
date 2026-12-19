@@ -117,9 +117,12 @@ func serviceAnswers(sock string) bool {
 }
 
 const serviceUsage = `Usage:
+  pixyctl service status     is pixyd running?
+  pixyctl service start      start it now
+  pixyctl service stop       stop it until the next login, or until "start"
+  pixyctl service restart    stop and start
   pixyctl service install    start pixyd at login (per-user LaunchAgent, no admin rights)
   pixyctl service uninstall  stop it and remove the LaunchAgent
-  pixyctl service start | stop | restart | status
 
 "stop" and "uninstall" raise the lens first, so the camera is not left
 facing down with nothing to raise it. Hardware Privacy Mode is left as it is.
