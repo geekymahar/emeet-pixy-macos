@@ -6,6 +6,8 @@
 // Video Class camera-terminal controls. Each one was checked on hardware;
 // see docs/hardware/verification.md.
 
+#import <AppKit/AppKit.h>
+#import <Carbon/Carbon.h>
 #import <CoreAudio/CoreAudio.h>
 #import <CoreMediaIO/CMIOHardware.h>
 #import <Foundation/Foundation.h>
@@ -592,4 +594,54 @@ void pixy_start_events(void) {
       gRootPort = IORegisterForSystemPower(NULL, &powerPort, powerChanged, &notifier);
       if (gRootPort && powerPort) IONotificationPortSetDispatchQueue(powerPort, gQueue);
     });
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard shortcut. RegisterEventHotKey needs no Accessibility or Input
+// Monitoring permission: macOS tells us about this one combination only, and
+// about no other key the user types.
+
+static EventHotKeyRef g_hotkey;
+static bool g_hotkey_handler;
+
+static OSStatus hotkey_fired(EventHandlerCallRef call, EventRef event, void *user) {
+    pixyGoEvent(PIXY_EV_HOTKEY);
+    return noErr;
+}
+
+int pixy_hotkey_set(int keycode, int mods) {
+    __block int rc = PIXY_OK;
+    void (^work)(void) = ^{
+        if (!g_hotkey_handler) {
+            EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
+            InstallEventHandler(GetEventDispatcherTarget(), hotkey_fired, 1, &spec, NULL, NULL);
+            g_hotkey_handler = true;
+        }
+        if (g_hotkey) {
+            UnregisterEventHotKey(g_hotkey);
+            g_hotkey = NULL;
+        }
+        if (keycode < 0) return;
+        UInt32 m = 0;
+        if (mods & 1) m |= controlKey;
+        if (mods & 2) m |= optionKey;
+        if (mods & 4) m |= shiftKey;
+        if (mods & 8) m |= cmdKey;
+        EventHotKeyID hid = {'pixy', 1};
+        if (RegisterEventHotKey((UInt32)keycode, m, hid, GetEventDispatcherTarget(), 0, &g_hotkey) != noErr) {
+            g_hotkey = NULL;
+            rc = PIXY_ERR_IO;
+        }
+    };
+    if ([NSThread isMainThread]) work(); else dispatch_sync(dispatch_get_main_queue(), work);
+    return rc;
+}
+
+void pixy_run_main(void) {
+    @autoreleasepool {
+        NSApplication *app = [NSApplication sharedApplication];
+        // No Dock icon, no menu bar, never comes to the front.
+        [app setActivationPolicy:NSApplicationActivationPolicyProhibited];
+        [app run];
+    }
 }

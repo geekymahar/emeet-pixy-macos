@@ -44,10 +44,12 @@ Usage:
                              position, keep the lens down (microphone on),
                              the camera's privacy mode (microphone muted), or
                              send nothing to the camera
+  pixyctl shortcuts install  add "Camera up" and "Camera down" to Apple's
+                             Shortcuts app, which makes them Siri phrases
   pixyctl stay-up on|off     keep the lens up (for a meeting) until switched off
   pixyctl automation on|off  the master switch. Off: the service keeps running
                              but sends nothing to the camera
-  pixyctl dashboard [--print]  open the local web page, signed in
+  pixyctl dashboard [--print]  open the local web page (--print shows its address)
   pixyctl service install|uninstall|start|stop|restart|status
                              run pixyd at login (per-user, no admin rights)
   pixyctl doctor             check the installation (safe to share)
@@ -197,7 +199,6 @@ func run(args []string, out, errOut io.Writer) int {
 			fmt.Fprintln(errOut, "Not done:", resp.Error)
 			return 1
 		}
-		// The link signs in once and expires after a minute.
 		if len(args) > 1 && args[1] == "--print" {
 			fmt.Fprintln(out, resp.URL)
 			return 0
@@ -210,6 +211,8 @@ func run(args []string, out, errOut io.Writer) int {
 		return 0
 	case "service":
 		return serviceCmd(args[1:], sock, out, errOut)
+	case "shortcuts":
+		return shortcutsCmd(args[1:], out, errOut)
 	case "doctor":
 		return doctor(sock, dir, out)
 	}

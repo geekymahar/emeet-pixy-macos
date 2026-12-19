@@ -24,6 +24,7 @@ enum {
     PIXY_EV_AUDIO_CHANGED = 4,
     PIXY_EV_WILL_SLEEP = 5,
     PIXY_EV_DID_WAKE = 6,
+    PIXY_EV_HOTKEY = 7, // the user pressed the keyboard shortcut
 };
 
 // Pan and tilt in arc-seconds (3600 per degree), with the device's own limits.
@@ -70,5 +71,11 @@ void pixy_mic_state(int *present, int *in_use);
 // Start listeners. Events arrive through the Go function pixyGoEvent.
 // Safe to call once.
 void pixy_start_events(void);
+
+// The keyboard shortcut. mods: 1 control, 2 option, 4 shift, 8 command.
+// A negative keycode removes the shortcut. Needs pixy_run_main to be running.
+int pixy_hotkey_set(int keycode, int mods);
+// Runs the main event loop on the calling (main) thread. Does not return.
+void pixy_run_main(void);
 
 #endif

@@ -28,6 +28,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/geekymahar/emeet-pixy-macos/internal/hotkey"
 	"html/template"
 	"io/fs"
 	"log/slog"
@@ -64,9 +65,7 @@ type Backend interface {
 const (
 	cookieName    = "pixy_session"
 	sessionLife   = 365 * 24 * time.Hour
-	ticketLife    = time.Minute
 	maxSessions   = 8
-	maxTickets    = 8
 	maxBodyBytes  = 8 << 10
 	contentPolicy = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
 	loopbackIPv4  = "127.0.0.1"
@@ -100,7 +99,6 @@ type Server struct {
 
 	mu       sync.Mutex
 	sessions map[string]*session // keyed by the hash of the cookie value
-	tickets  map[string]time.Time
 	// sessionFile, if set, keeps the session hashes and their expiry so a
 	// browser stays signed in when the service restarts.
 	sessionFile string
@@ -162,12 +160,11 @@ func New(backend Backend, port int, sessionFile string) (*Server, error) {
 		pages:    map[string]*template.Template{},
 		now:      time.Now,
 		sessions: map[string]*session{},
-		tickets:  map[string]time.Time{},
 
 		sessionFile: sessionFile,
 	}
 	s.loadSessions()
-	for _, name := range []string{"status", "picture", "settings", "locked"} {
+	for _, name := range []string{"status", "picture", "settings"} {
 		t, err := template.ParseFS(assets, "templates/layout.html", "templates/"+name+".html")
 		if err != nil {
 			return nil, err
@@ -223,37 +220,9 @@ func randomToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
 
-// LoginURL returns a link that signs a browser in once. Only callers that
-// already proved they are the owner (the control socket) may get one.
-func (s *Server) LoginURL() (string, error) {
-	t, err := randomToken()
-	if err != nil {
-		return "", err
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	now := s.now()
-	for k, exp := range s.tickets {
-		if now.After(exp) {
-			delete(s.tickets, k)
-		}
-	}
-	if len(s.tickets) >= maxTickets {
-		return "", errors.New("too many unused sign-in links; wait a minute")
-	}
-	s.tickets[t] = now.Add(ticketLife)
-	return "http://" + net.JoinHostPort(friendlyHost, strconv.Itoa(s.port)) + "/login?t=" + t, nil
-}
-
-func (s *Server) redeem(ticket string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	exp, ok := s.tickets[ticket]
-	if !ok {
-		return false
-	}
-	delete(s.tickets, ticket) // one use, whether or not it is still valid
-	return s.now().Before(exp)
+// URL is the address to open in a browser on this Mac.
+func (s *Server) URL() string {
+	return "http://" + net.JoinHostPort(friendlyHost, strconv.Itoa(s.port)) + "/"
 }
 
 func (s *Server) newSession() (string, error) {
@@ -366,6 +335,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), display-capture=()")
 	h.Set("Cache-Control", "no-store")
 
+	// The listener is bound to 127.0.0.1, so only this Mac can connect.
+	// This repeats the rule here in case the listener is ever changed.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err != nil || !net.ParseIP(host).IsLoopback() {
+		http.Error(w, "This dashboard answers this Mac only.", http.StatusForbidden)
+		return
+	}
 	if !s.hosts[r.Host] {
 		http.Error(w, "This address is not served.", http.StatusForbidden)
 		return
@@ -391,19 +366,24 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.static.ServeHTTP(w, r)
 		return
 	}
-	if path == "/login" && !post {
-		s.login(w, r)
-		return
-	}
-
+	// There is no sign-in. A browser on this Mac gets a session at its
+	// first page, which only carries the form token and the last message.
 	id := s.sessionID(r)
-	if id == "" {
-		if path == "/status.json" || post {
-			http.Error(w, "Sign in with: pixyctl dashboard", http.StatusUnauthorized)
+	if id == "" && !post && (path == "/" || path == "/picture" || path == "/settings") {
+		fresh, err := s.newSession()
+		if err != nil {
+			http.Error(w, "Could not start a session.", http.StatusInternalServerError)
 			return
 		}
-		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "locked", map[string]any{"Title": "Sign in", "Page": "locked"})
+		http.SetCookie(w, &http.Cookie{
+			Name: cookieName, Value: fresh, Path: "/",
+			MaxAge:   int(sessionLife / time.Second),
+			HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		})
+		id = hashToken(fresh)
+	}
+	if id == "" && post {
+		http.Error(w, "Request refused: open the dashboard page first, then try again.", http.StatusForbidden)
 		return
 	}
 	if post {
@@ -434,40 +414,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.saveSettings(w, r, id)
 	case path == "/action" && post:
 		s.action(w, r, id)
-	case path == "/logout" && post:
-		s.mu.Lock()
-		delete(s.sessions, id)
-		s.saveSessions()
-		s.mu.Unlock()
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteStrictMode})
-		http.Redirect(w, r, "/", http.StatusSeeOther)
-	case path == "/" || path == "/settings" || path == "/picture" || path == "/status.json" || path == "/action" || path == "/logout":
+	case path == "/" || path == "/settings" || path == "/picture" || path == "/status.json" || path == "/action":
 		w.Header().Set("Allow", map[bool]string{true: "GET", false: "POST"}[post])
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 	default:
 		http.NotFound(w, r)
 	}
-}
-
-func (s *Server) login(w http.ResponseWriter, r *http.Request) {
-	if !s.redeem(r.URL.Query().Get("t")) {
-		w.WriteHeader(http.StatusUnauthorized)
-		s.render(w, "locked", map[string]any{"Title": "Sign in", "Page": "locked",
-			"Flash": "That sign-in link was already used or has expired.", "FlashBad": true})
-		return
-	}
-	id, err := s.newSession()
-	if err != nil {
-		http.Error(w, "Could not start a session.", http.StatusInternalServerError)
-		return
-	}
-	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: id, Path: "/",
-		MaxAge:   int(sessionLife / time.Second),
-		HttpOnly: true, SameSite: http.SameSiteStrictMode,
-	})
-	// The redirect takes the one-time token out of the address bar and history entry.
-	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
 func (s *Server) render(w http.ResponseWriter, page string, data map[string]any) {
@@ -481,7 +433,7 @@ func (s *Server) render(w http.ResponseWriter, page string, data map[string]any)
 func (s *Server) base(id, title, page string) map[string]any {
 	flash, bad := s.takeFlash(id)
 	return map[string]any{
-		"Title": title, "Page": page, "SignedIn": true,
+		"Title": title, "Page": page,
 		"CSRF": s.csrf(id), "Flash": flash, "FlashBad": bad,
 	}
 }
@@ -835,6 +787,7 @@ func delayLabel(sec int) string {
 
 func (s *Server) settingsPage(w http.ResponseWriter, id string, c config.Config, problem string, code int) {
 	d := s.base(id, "Settings", "settings")
+	d["SettingsScript"] = true
 	d["C"] = c
 	d["Error"] = problem
 	choices := []int{0, 5, 10, 30, 60, 300, 900, config.NeverPark}
@@ -862,6 +815,14 @@ func (s *Server) saveSettings(w http.ResponseWriter, r *http.Request, id string)
 	c.KeepMicOn = f.Has("keep_microphone_on")
 	c.WakeFromPrivacy = f.Has("wake_from_privacy")
 	var problem string
+	c.Hotkey = ""
+	if text := strings.TrimSpace(f.Get("hotkey")); text != "" {
+		if k, err := hotkey.Parse(text); err != nil {
+			problem = "Keyboard shortcut: " + err.Error() + "."
+		} else {
+			c.Hotkey = k.String()
+		}
+	}
 	num := func(name string, into *int) {
 		v, err := strconv.Atoi(strings.TrimSpace(f.Get(name)))
 		if err != nil && problem == "" {

@@ -103,6 +103,8 @@ type Status struct {
 	KeepMicOn  bool `json:"keep_microphone_on"`
 	// Mode is the one choice the user makes: auto, manual, down, privacy or off.
 	Mode string `json:"mode"`
+	// Hotkey is the keyboard shortcut as macOS writes it, or empty.
+	Hotkey string `json:"hotkey,omitempty"`
 }
 
 // Response answers one request.

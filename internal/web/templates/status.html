@@ -36,7 +36,7 @@
   <div class="row">
     <div>
       <h3>When no app uses the camera</h3>
-      <p>Lens down points the lens at the desk after {{.Delay}}; the microphone stays on. Lens stays up is for meetings: nobody sees the lens rise when you turn your camera on. {{if and .S.LensHeld (not .S.StayUp)}}<span class="why">The lens is up now because an app is using the microphone.</span>{{end}}</p>
+      <p>Lens down points the lens at the desk after {{.Delay}}; the microphone stays on. Lens stays up is for meetings: nobody sees the lens rise when you turn your camera on. {{if .S.Hotkey}}Keyboard shortcut: {{.S.Hotkey}}. {{else}}A keyboard shortcut for this can be set in <a href="/settings">Settings</a>. {{end}}{{if and .S.LensHeld (not .S.StayUp)}}<span class="why">The lens is up now because an app is using the microphone.</span>{{end}}</p>
     </div>
     <form method="post" action="/action">
       <input type="hidden" name="csrf" value="{{.CSRF}}">

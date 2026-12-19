@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/geekymahar/emeet-pixy-macos/internal/hotkey"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -45,6 +46,10 @@ type Config struct {
 	OperatingPan       int  `json:"operating_pan_degrees"`
 	OperatingTilt      int  `json:"operating_tilt_degrees"`
 	// Picture holds the looks applied through the camera's own picture controls.
+	// Hotkey is the keyboard shortcut that raises or lowers the lens, for
+	// example "ctrl+opt+cmd+U". Empty: none.
+	Hotkey string `json:"hotkey"`
+
 	Picture picture.Look `json:"picture"`
 	// Dashboard turns the local web page on. It listens on 127.0.0.1 only.
 	Dashboard     bool `json:"dashboard"`
@@ -98,6 +103,11 @@ func (c Config) Validate() error {
 		return fmt.Errorf("operating_pan_degrees must be %d to %d", -PanLimit, PanLimit)
 	case c.DashboardPort < 1024 || c.DashboardPort > 65535:
 		return errors.New("dashboard_port must be 1024 to 65535")
+	}
+	if c.Hotkey != "" {
+		if _, err := hotkey.Parse(c.Hotkey); err != nil {
+			return err
+		}
 	}
 	return nil
 }

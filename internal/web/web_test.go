@@ -87,6 +87,7 @@ type client struct {
 
 type opts struct {
 	host, origin, referer, fetchSite string
+	remote                           string // the peer address; this Mac when empty
 	noOrigin, noCookie               bool
 }
 
@@ -98,6 +99,10 @@ func (c *client) do(method, target string, form url.Values, o opts) *httptest.Re
 	}
 	r := httptest.NewRequest(method, target, body)
 	r.Host = host
+	r.RemoteAddr = "127.0.0.1:50000"
+	if o.remote != "" {
+		r.RemoteAddr = o.remote
+	}
 	if o.host == "-" { // a request with no Host at all
 		r.Host = ""
 	} else if o.host != "" {
@@ -143,17 +148,14 @@ func setup(t *testing.T) (*client, *fakeBackend) {
 	return &client{t: t, s: s}, b
 }
 
+// signedIn opens the dashboard once, as a browser on this Mac does, and
+// keeps the session cookie that the first page hands out.
 func signedIn(t *testing.T) (*client, *fakeBackend) {
 	t.Helper()
 	c, b := setup(t)
-	link, err := c.s.LoginURL()
-	if err != nil {
-		t.Fatal(err)
-	}
-	u, _ := url.Parse(link)
-	w := c.get(u.RequestURI())
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("login status = %d", w.Code)
+	w := c.get("/")
+	if w.Code != http.StatusOK {
+		t.Fatalf("first page = %d", w.Code)
 	}
 	for _, ck := range w.Result().Cookies() {
 		if ck.Name == cookieName {
@@ -166,78 +168,73 @@ func signedIn(t *testing.T) (*client, *fakeBackend) {
 	return c, b
 }
 
-func TestLoginLinkWorksOnceAndCookieIsLockedDown(t *testing.T) {
+func TestDashboardOpensWithoutSignIn(t *testing.T) {
 	c, _ := setup(t)
-	link, _ := c.s.LoginURL()
-	if !strings.HasPrefix(link, "http://pixy.localhost:8377/login?t=") {
-		t.Fatalf("link = %q", strings.SplitN(link, "=", 2)[0])
+	if got := c.s.URL(); got != "http://pixy.localhost:8377/" {
+		t.Fatalf("URL = %q", got)
 	}
-	u, _ := url.Parse(link)
-	w := c.get(u.RequestURI())
-	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/" {
-		t.Fatalf("first use: %d to %q", w.Code, w.Header().Get("Location"))
+	for _, p := range []string{"/", "/picture", "/settings"} {
+		w := c.get(p)
+		if w.Code != http.StatusOK || len(w.Result().Cookies()) != 1 {
+			t.Fatalf("GET %s: %d, cookies %d", p, w.Code, len(w.Result().Cookies()))
+		}
+		ck := w.Result().Cookies()[0]
+		if !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" || len(ck.Value) < 40 || ck.MaxAge < 300*24*3600 {
+			t.Fatalf("cookie not locked down: %+v", ck)
+		}
 	}
-	ck := w.Result().Cookies()[0]
-	if !ck.HttpOnly || ck.SameSite != http.SameSiteStrictMode || ck.Path != "/" || len(ck.Value) < 40 {
-		t.Fatalf("cookie not locked down: %+v", ck)
-	}
-	if w := c.get(u.RequestURI()); w.Code != http.StatusUnauthorized {
-		t.Fatalf("second use of the link: %d, want 401", w.Code)
-	}
-	if w := c.get("/login?t=guess"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("guessed link: %d", w.Code)
-	}
-	if w := c.get("/login"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("empty link: %d", w.Code)
+	if w := c.get("/status.json"); w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("status.json: %d", w.Code)
 	}
 }
 
-func TestLoginLinkExpires(t *testing.T) {
-	c, _ := setup(t)
-	now := time.Now()
-	c.s.now = func() time.Time { return now }
-	link, _ := c.s.LoginURL()
-	u, _ := url.Parse(link)
-	now = now.Add(ticketLife + time.Second)
-	if w := c.get(u.RequestURI()); w.Code != http.StatusUnauthorized {
-		t.Fatalf("expired link: %d", w.Code)
+func TestOnlyThisMacIsAnswered(t *testing.T) {
+	c, b := signedIn(t)
+	for _, remote := range []string{"192.0.2.20:40000", "198.51.100.7:40000", "203.0.113.9:40000", "[fe80::1]:40000", "garbage"} {
+		for _, p := range []string{"/", "/settings", "/status.json", "/static/app.css"} {
+			if w := c.do(http.MethodGet, p, nil, opts{remote: remote}); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "328f") {
+				t.Errorf("GET %s from %s: %d", p, remote, w.Code)
+			}
+		}
+		if w := c.do(http.MethodPost, "/action", url.Values{"do": {"park"}, "csrf": {c.csrf()}}, opts{remote: remote}); w.Code != http.StatusForbidden {
+			t.Errorf("POST from %s: %d", remote, w.Code)
+		}
+	}
+	if b.calls() != 0 {
+		t.Fatalf("a request from another device reached the camera: %d calls", b.calls())
+	}
+	if w := c.do(http.MethodGet, "/", nil, opts{remote: "[::1]:40000"}); w.Code != http.StatusOK {
+		t.Fatalf("IPv6 loopback: %d", w.Code)
 	}
 }
 
 func TestSessionExpires(t *testing.T) {
-	c, _ := signedIn(t)
+	c, b := signedIn(t)
+	old := c.csrf()
 	now := time.Now().Add(sessionLife + time.Minute)
 	c.s.now = func() time.Time { return now }
-	if w := c.get("/"); w.Code != http.StatusUnauthorized {
+	if w := c.do(http.MethodPost, "/action", url.Values{"do": {"park"}, "csrf": {old}}, opts{}); w.Code != http.StatusForbidden || b.calls() != 0 {
 		t.Fatalf("expired session: %d", w.Code)
 	}
 }
 
-func TestPagesNeedASession(t *testing.T) {
+func TestChangesNeedASessionAndItsToken(t *testing.T) {
 	c, b := setup(t)
-	for _, p := range []string{"/", "/settings", "/status.json"} {
-		w := c.get(p)
-		if w.Code != http.StatusUnauthorized {
-			t.Errorf("GET %s without session: %d", p, w.Code)
-		}
-		if strings.Contains(w.Body.String(), "Lens state") || strings.Contains(w.Body.String(), "328f") || strings.Contains(w.Body.String(), "csrf") {
-			t.Errorf("GET %s leaks device data without a session", p)
-		}
-	}
 	w := c.do(http.MethodPost, "/action", url.Values{"do": {"park"}}, opts{})
-	if w.Code != http.StatusUnauthorized || b.calls() != 0 {
+	if w.Code != http.StatusForbidden || b.calls() != 0 {
 		t.Fatalf("POST without session: %d, backend calls %d", w.Code, b.calls())
 	}
 	c.cookie = &http.Cookie{Name: cookieName, Value: "forged"}
-	if w := c.get("/"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("forged cookie: %d", w.Code)
+	w = c.do(http.MethodPost, "/action", url.Values{"do": {"park"}, "csrf": {c.csrf()}}, opts{})
+	if w.Code != http.StatusForbidden || b.calls() != 0 {
+		t.Fatalf("forged cookie: %d, backend calls %d", w.Code, b.calls())
 	}
 }
 
 func TestHostHeaderIsChecked(t *testing.T) {
 	c, _ := signedIn(t)
 	for _, h := range []string{"evil.example:8377", "127.0.0.1", "127.0.0.1:9999", "203.0.113.5:8377", "localhost.evil.example:8377", "pixy.localhost:9999", "pixy.localhost.evil.example:8377", "evil.pixy.localhost:8377", "-"} {
-		for _, p := range []string{"/", "/static/app.css", "/login?t=x", "/status.json"} {
+		for _, p := range []string{"/", "/static/app.css", "/status.json"} {
 			if w := c.do(http.MethodGet, p, nil, opts{host: h}); w.Code != http.StatusForbidden {
 				t.Errorf("Host %q GET %s: %d, want 403", h, p, w.Code)
 			}
@@ -387,8 +384,7 @@ func TestPagesUseNoRemoteOrInlineCode(t *testing.T) {
 	c, b := signedIn(t)
 	b.events = []Event{{Time: time.Now(), From: "idle", To: "parked"}}
 	pages := map[string]string{"/": c.get("/").Body.String(), "/settings": c.get("/settings").Body.String()}
-	c.cookie = nil
-	pages["locked"] = c.get("/").Body.String()
+	pages["/picture"] = c.get("/picture").Body.String()
 	for _, name := range []string{"app.css", "tokens.css", "base.css", "app.js"} {
 		w := c.get("/static/" + name)
 		if w.Code != http.StatusOK {
@@ -403,7 +399,7 @@ func TestPagesUseNoRemoteOrInlineCode(t *testing.T) {
 				t.Errorf("%s contains %q", name, banned)
 			}
 		}
-		if strings.HasSuffix(name, ".html") || name == "/" || name == "/settings" || name == "locked" {
+		if strings.HasSuffix(name, ".html") || name == "/" || name == "/settings" || name == "/picture" {
 			if n := strings.Count(low, "<script"); n != strings.Count(low, "<script src=\"/static/") {
 				t.Errorf("%s has an inline script", name)
 			}
@@ -546,27 +542,8 @@ func TestSettingsAreValidatedAndSaved(t *testing.T) {
 	}
 }
 
-func TestLogoutEndsTheSession(t *testing.T) {
-	c, _ := signedIn(t)
-	w := c.do(http.MethodPost, "/logout", url.Values{"csrf": {c.csrf()}}, opts{})
-	if w.Code != http.StatusSeeOther {
-		t.Fatalf("logout: %d", w.Code)
-	}
-	if w := c.get("/"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("old cookie still works: %d", w.Code)
-	}
-}
-
-func TestOutstandingLinksAndSessionsAreCapped(t *testing.T) {
+func TestSessionsAreCapped(t *testing.T) {
 	c, _ := setup(t)
-	for i := 0; i < maxTickets; i++ {
-		if _, err := c.s.LoginURL(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := c.s.LoginURL(); err == nil {
-		t.Fatal("no cap on unused sign-in links")
-	}
 	for i := 0; i < maxSessions+5; i++ {
 		if _, err := c.s.newSession(); err != nil {
 			t.Fatal(err)
@@ -584,7 +561,7 @@ func TestListensOnLoopbackOnly(t *testing.T) {
 	}
 }
 
-func TestSignInSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
+func TestSessionSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "sessions.json")
 	b := newBackend()
 	first, err := New(b, testPort, file)
@@ -592,13 +569,7 @@ func TestSignInSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := &client{t: t, s: first}
-	link, _ := first.LoginURL()
-	u, _ := url.Parse(link)
-	w := c.get(u.RequestURI())
-	c.cookie = w.Result().Cookies()[0]
-	if c.cookie.MaxAge < 300*24*3600 {
-		t.Fatalf("cookie lasts %d s; want about a year", c.cookie.MaxAge)
-	}
+	c.cookie = c.get("/").Result().Cookies()[0]
 	raw, err := os.ReadFile(file)
 	if err != nil || strings.Contains(string(raw), c.cookie.Value) {
 		t.Fatalf("session file missing or holds the cookie value: %v", err)
@@ -606,23 +577,17 @@ func TestSignInSurvivesARestartAndStoresNoCookieValue(t *testing.T) {
 	if info, _ := os.Stat(file); info.Mode().Perm() != 0o600 {
 		t.Fatalf("session file mode %v", info.Mode().Perm())
 	}
+	token := c.csrf()
 
 	second, err := New(b, testPort, file) // the service restarted
 	if err != nil {
 		t.Fatal(err)
 	}
 	c.s = second
-	if w := c.get("/"); w.Code != http.StatusOK {
-		t.Fatalf("after restart: %d, want the dashboard without a new sign-in", w.Code)
+	if w := c.get("/"); w.Code != http.StatusOK || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("after restart: %d, new cookies %d; want the same session", w.Code, len(w.Result().Cookies()))
 	}
-	if w := c.do(http.MethodPost, "/logout", url.Values{"csrf": {c.csrf()}}, opts{}); w.Code != http.StatusSeeOther {
-		t.Fatalf("logout: %d", w.Code)
-	}
-	third, _ := New(b, testPort, file)
-	c.s = third
-	if w := c.get("/"); w.Code != http.StatusUnauthorized {
-		t.Fatalf("signed out, restarted: %d", w.Code)
-	}
+	_ = token
 }
 
 func TestPicturePageAndSliders(t *testing.T) {
@@ -663,6 +628,7 @@ func TestPicturePageScriptGetsJSONAndNoRedirect(t *testing.T) {
 	c, b := signedIn(t)
 	r := httptest.NewRequest(http.MethodPost, "/action", strings.NewReader(url.Values{"csrf": {c.csrf()}, "do": {"move-left"}}.Encode()))
 	r.Host = host
+	r.RemoteAddr = "127.0.0.1:50000"
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	r.Header.Set("Origin", "http://"+host)
 	r.Header.Set("Accept", "application/json")
@@ -693,5 +659,27 @@ func TestOffModeDisablesTheArrowsButNotTheModes(t *testing.T) {
 	}
 	if !strings.Contains(body, `value="mode-off" class="mode" aria-pressed="true">`) || !strings.Contains(body, `value="mode-auto" class="mode" aria-pressed="false">`) {
 		t.Error("Off must be shown as chosen and the other modes must stay available")
+	}
+}
+
+func TestKeyboardShortcutIsValidatedAndSaved(t *testing.T) {
+	c, b := signedIn(t)
+	f := settingsForm(c)
+	f.Set("hotkey", " Control+Option+cmd+u ")
+	if w := c.do(http.MethodPost, "/settings", f, opts{}); w.Code != http.StatusSeeOther || len(b.saved) != 1 || b.saved[0].Hotkey != "ctrl+opt+cmd+U" {
+		t.Fatalf("save: %d, saved %+v", w.Code, b.saved)
+	}
+	for _, bad := range []string{"cmd+U", "ctrl+opt+space", "<script>"} {
+		f.Set("hotkey", bad)
+		if w := c.do(http.MethodPost, "/settings", f, opts{}); w.Code != http.StatusUnprocessableEntity || len(b.saved) != 1 || strings.Contains(w.Body.String(), "<script>") {
+			t.Errorf("%q: %d", bad, w.Code)
+		}
+	}
+	f.Set("hotkey", "")
+	if c.do(http.MethodPost, "/settings", f, opts{}); len(b.saved) != 2 || b.saved[1].Hotkey != "" {
+		t.Fatalf("clearing: %+v", b.saved)
+	}
+	if body := c.get("/settings").Body.String(); !strings.Contains(body, "/static/settings.js") || !strings.Contains(body, `name="hotkey"`) {
+		t.Error("settings page lacks the shortcut field or its script")
 	}
 }

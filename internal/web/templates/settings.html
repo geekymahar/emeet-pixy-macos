@@ -33,6 +33,14 @@
     <div class="control"><input type="checkbox" id="wake_from_privacy" name="wake_from_privacy"{{if .C.WakeFromPrivacy}} checked{{end}}></div>
   </div>
   <div class="field">
+    <label for="hotkey">Keyboard shortcut: lens up or down</label>
+    <p>Press it anywhere on this Mac to switch “Lens stays up” on or off, without a sound. It works in Automatic and Manual mode. Click the box and press the keys you want: at least two of Control, Option, Shift and Command, plus a letter, digit or F-key. Leave it empty for no shortcut. <span id="hotkey-shown"></span></p>
+    <div class="control">
+      <input type="text" id="hotkey" name="hotkey" class="input input-wide" value="{{.C.Hotkey}}" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="for example ctrl+opt+cmd+U">
+      <button type="button" id="hotkey-clear" class="btn btn-quiet" hidden>Clear</button>
+    </div>
+  </div>
+  <div class="field">
     <label>Startup position</label>
     <p>Where the lens points every time it rises: pan {{.C.OperatingPan}}, tilt {{.C.OperatingTilt}} degrees. Change it with the arrow pad on the <a href="/">Status page</a> or the <a href="/picture">Picture page</a>, then press Save position.</p>
     <div class="control"></div>

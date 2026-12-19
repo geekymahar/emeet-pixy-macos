@@ -20,7 +20,7 @@ It can send a fixed set of commands to the camera and read device state. It does
 | A website the user visits | Sends requests to `http://127.0.0.1:<port>` to move the camera (cross-site request forgery) | State changes need POST, a session cookie and a CSRF token. `Origin` must match the dashboard origin exactly. No CORS headers are ever sent |
 | A website using DNS rebinding | Points its own hostname at 127.0.0.1 to pass same-origin checks | `Host` must be `127.0.0.1:<port>` or `localhost:<port>`; anything else gets 421 and no content |
 | A website or device on the local network | Connects to the dashboard port | The listener binds to 127.0.0.1 only. There is no setting in the dashboard to change that |
-| Another local user on the same Mac | Uses the dashboard or the socket | Dashboard needs a random 256-bit session token delivered through `pixyctl dashboard`. The socket and data directory are mode 0700/0600 and owned by the user |
+| Another local user on the same Mac | Uses the dashboard or the socket | The socket and data directory are mode 0700/0600 and owned by the user. The dashboard has had no sign-in since session 12 (the owner's choice), so another account logged in on the same Mac can open it. See "No sign-in" below |
 | A process running as the same user | Anything | Out of scope: it can already use the camera and USB directly. We avoid making it easier (no world-readable token, no debug endpoints) |
 | A malicious or broken USB device | Sends unexpected HID or UVC responses | Fixed-size buffers, length checks, head-echo checks, fuzz tests on every parser. Device text is escaped before display |
 | A crafted request to the dashboard | Oversized bodies, bad numbers, path tricks | Body size limit, strict types and ranges for every setting, static files served from an embedded file system only, no file paths taken from requests, rate limit on changes |
@@ -56,7 +56,7 @@ Code: `internal/web`. Tests: `internal/web/web_test.go` (simulated) and session 
 |---|---|---|
 | Another device on the network | Listens on `127.0.0.1` only; the address is not configurable, only the port | `TestListensOnLoopbackOnly`, test 35 |
 | DNS rebinding | Host header must be `127.0.0.1:<port>` or `localhost:<port>`, on every path including static files | `TestHostHeaderIsChecked` |
-| Another user on this Mac, or a local program without the owner's rights | Pages need a session. A session starts only from a one-time link, valid for one minute, handed out over the owner-only control socket | `TestPagesNeedASession`, `TestLoginLinkWorksOnceAndCookieIsLockedDown`, `TestLoginLinkExpires` |
+| Another user on this Mac, or a local program | Not stopped since session 12: the sign-in was removed at the owner's request. Anything running on this Mac can load the pages and, with the form token from a page, change settings | accepted risk |
 | A web page in the owner's browser posting to the dashboard (CSRF) | POST needs a same-origin Origin (or Referer), `Sec-Fetch-Site: same-origin` when the browser sends it, and a per-session token; the cookie is `SameSite=Strict` and `HttpOnly` | `TestCrossSiteAndTokenlessPostsAreRefused` |
 | Changing the camera with a link or an image tag | GET never changes anything | `TestGetNeverChangesAnything` |
 | Raw device commands | A fixed list of named actions, mapped to the same fixed command set as `pixyctl` | `TestActionsMapToTheFixedCommandSet` |
@@ -66,10 +66,10 @@ Code: `internal/web`. Tests: `internal/web/web_test.go` (simulated) and session 
 
 Known limits:
 
-- The connection is plain HTTP on loopback. A program that already runs as the owner can read the session cookie from the browser profile or ask the socket for its own link; that program could also run `pixyctl`, so the dashboard adds no new power.
-- The one-time link is passed to `/usr/bin/open` as an argument, so other processes of the same user can see it for a moment. It works once and expires after a minute.
-- A browser that signed in stays signed in for a year, across restarts of the service and the Mac. The service keeps only a SHA-256 hash of each session cookie with its expiry, in `dashboard-sessions.json` (owner-only, in the data directory); the file cannot be used to sign in. Sign out removes the entry. At most 8 sessions and 8 unused links exist at a time. The owner asked for no sign-in at all; this is the middle: one sign-in per browser. Trade-off against the earlier 12 hours: a copied browser profile stays valid for longer.
-- There is no rate limit on sign-in attempts. The token has 256 random bits.
+- The connection is plain HTTP on loopback. A program on this Mac can open the dashboard itself; no cookie theft is needed.
+- (Removed in session 12: the one-time sign-in link.)
+- A browser gets a session cookie on its first page. The service keeps only a SHA-256 hash of each cookie with its expiry, in `dashboard-sessions.json` (owner-only), at most 8, for a year. The cookie no longer proves who the user is; it exists so that each form carries a token a web page from elsewhere cannot guess.
+- (Removed in session 12: sign-in attempts.)
 
 ## Picture controls and lens buttons (added with session 7)
 
@@ -91,3 +91,23 @@ Known limits:
 - **Live preview.** The Picture page asks the browser for the camera (`getUserMedia`). The video goes from the camera to the browser only: the service is not involved, nothing is recorded, and the page's Content Security Policy still forbids any connection except to the dashboard itself. `Permissions-Policy` allows the camera for the dashboard's own pages and denies the microphone, location and screen capture. The browser's own camera permission prompt applies. While the preview runs the camera is in use, so the lens rises, as with any other app.
 - **Picture sliders.** `POST /picture` takes one control name from a fixed list and one whole number, which must lie in the range the camera reports. Same session, origin and form-token checks as every other change.
 - **Mode command.** `mode` takes one of five fixed words. It is a shorthand for switches that already existed (control on or off, tracking, Privacy Mode) plus Lens down, and sends no new kind of command to the camera. Privacy Mode is still only ended by the owner's own choice of another mode, or by an app when the owner switched that option on.
+
+## No sign-in, this Mac only (session 12)
+
+The owner asked for the dashboard to open without the `pixyctl dashboard` step, and for it to stay unreachable from any other device.
+
+What still protects it:
+
+- **The listener.** It is bound to `127.0.0.1` on IPv4 only. The address cannot be configured. Nothing listens on the Mac's network addresses, so another device gets "connection refused" whatever the firewall does (test 103).
+- **A second check on every request.** The peer address must be a loopback address, or the answer is 403 before anything else runs (`TestOnlyThisMacIsAnswered`). This matters only if the listener were ever bound wrongly.
+- **Websites.** The Host allow-list (DNS rebinding), the same-origin Origin/Referer and `Sec-Fetch-Site` checks, the `SameSite=Strict` cookie and the per-session form token are unchanged. A page on another site cannot read the dashboard or post to it (`TestCrossSiteAndTokenlessPostsAreRefused`, `TestChangesNeedASessionAndItsToken`, test 104).
+
+What no longer protects it: another account on this Mac, or any program running on it, can open the dashboard and change camera settings. Before session 12 that needed the owner's control socket. The actions are the same fixed list as before: no raw command, no firmware write, no video or audio.
+
+Something that forwards the port off this Mac on purpose (an SSH tunnel, a reverse proxy set up by the owner) would make the dashboard reachable from wherever it forwards to. Nothing in this project sets one up.
+
+## Keyboard shortcut and Siri shortcuts (session 12)
+
+- **Keyboard shortcut.** The service registers one key combination with macOS (`RegisterEventHotKey`). macOS reports that combination only; the service cannot see any other key, and needs neither Accessibility nor Input Monitoring permission. The combination comes from the settings and must parse against a fixed list: at least two modifiers plus A to Z, 0 to 9 or F1 to F12 (`internal/hotkey`, `TestParseAcceptsTheFixedSetOnly`, `TestKeyboardShortcutIsValidatedAndSaved`). A press switches "Lens stays up" in Automatic or Manual mode and does nothing in Lens down, Privacy or Off. For this the service now runs the macOS application event loop on its main thread, with no Dock icon, menu or window.
+- **Siri shortcuts.** `pixyctl shortcuts install` writes two files for Apple's Shortcuts app, each with one action: run `pixyctl stay-up on` or `off`. The path uses `$HOME`, never root. macOS signs each file (`shortcuts sign`, which uses the Apple account of that Mac and contacts Apple) and the user must press "Add Shortcut" for each, and switch on "Allow Running Scripts" once. Nothing is added silently. The files are built on the user's Mac and are not part of the repository, because a signed file carries the signer's identity.
+- **Port check at install.** The install script looks for a listener on the dashboard port after stopping its own service, names the program that holds it and offers `--port N`. It reads only the port number from the settings.

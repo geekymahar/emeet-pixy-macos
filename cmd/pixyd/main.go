@@ -9,11 +9,13 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/geekymahar/emeet-pixy-macos/internal/hotkey"
 	"io"
 	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -101,6 +103,11 @@ func (c *control) SetConfig(cfg config.Config) error {
 	c.svc.UpdateConfig(cfg)
 	if resp := c.save(cfg); !resp.OK {
 		return errors.New(resp.Error)
+	}
+	if cfg.Hotkey != old.Hotkey {
+		if err := applyHotkey(cfg.Hotkey); err != nil {
+			return errors.New("Saved, but macOS did not accept the keyboard shortcut. Another app may be using it; choose a different one.")
+		}
 	}
 	if cfg.TrackingOnWake != old.TrackingOnWake {
 		if err := c.svc.SetTracking(cfg.TrackingOnWake); err != nil {
@@ -269,11 +276,7 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		if c.dash == nil {
 			return ipc.Response{Error: "the dashboard is turned off or its port is in use"}
 		}
-		link, err := c.dash.LoginURL()
-		if err != nil {
-			return fail(err)
-		}
-		return ipc.Response{OK: true, URL: link}
+		return ipc.Response{OK: true, URL: c.dash.URL()}
 	case ipc.CmdAutomation:
 		on, bad := needOn()
 		if bad != nil {
@@ -285,6 +288,30 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 		return c.save(cfg)
 	}
 	return ipc.Response{Error: "unknown command"}
+}
+
+// applyHotkey registers the keyboard shortcut from the settings, or removes it.
+func applyHotkey(text string) error {
+	if text == "" {
+		return darwin.SetHotkey(-1, 0)
+	}
+	k, err := hotkey.Parse(text)
+	if err != nil {
+		return err
+	}
+	return darwin.SetHotkey(k.Code, k.Mods)
+}
+
+// hotkeyPressed switches "Lens stays up". It is the silent way to raise the
+// lens before turning the camera on in a meeting.
+func (c *control) hotkeyPressed(log *slog.Logger) {
+	cfg, st := c.svc.Config(), c.svc.Status()
+	if mode := modeOf(cfg, st); mode != "auto" && mode != "manual" {
+		log.Info("keyboard shortcut ignored in this mode", "mode", mode)
+		return
+	}
+	c.svc.SetStayUp(!st.StayUp)
+	log.Info("keyboard shortcut pressed", "lens_stays_up", !st.StayUp)
 }
 
 // modeOf names the one mode that the settings and state add up to.
@@ -403,6 +430,9 @@ func (c *control) status() *ipc.Status {
 		KeepMicOn:          cfg.KeepMicOn,
 		Mode:               modeOf(cfg, st),
 	}
+	if k, err := hotkey.Parse(cfg.Hotkey); err == nil {
+		out.Hotkey = k.Symbols()
+	}
 	if out.Camera == "" {
 		out.Camera = "unknown"
 	}
@@ -425,7 +455,19 @@ func (c *control) status() *ipc.Status {
 	return out
 }
 
+// The macOS event loop, which delivers the keyboard shortcut, must own the
+// process's first thread. The service itself runs beside it.
+func init() { runtime.LockOSThread() }
+
 func main() {
+	go func() {
+		run()
+		os.Exit(0)
+	}()
+	darwin.RunMain()
+}
+
+func run() {
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	logPath := flag.String("log-file", "", "write the log to this file instead of standard error")
 	flag.Parse()
@@ -479,6 +521,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	ctl := &control{svc: svc, cam: cam, configPath: configPath}
 	darwin.Events(func(kind darwin.EventKind) {
 		switch kind {
 		case darwin.DeviceArrived:
@@ -490,6 +533,8 @@ func main() {
 			go svc.CameraChanged()
 		case darwin.AudioChanged:
 			go svc.MicChanged()
+		case darwin.HotkeyPressed:
+			go ctl.hotkeyPressed(log)
 		case darwin.WillSleep:
 			svc.Post(automation.Event{Kind: automation.EvSleep})
 		case darwin.DidWake:
@@ -498,7 +543,6 @@ func main() {
 		}
 	})
 
-	ctl := &control{svc: svc, cam: cam, configPath: configPath}
 	svc.OnChange = ctl.record
 	if cfg.Dashboard {
 		dash, err := web.New(ctl, cfg.DashboardPort, filepath.Join(dir, "dashboard-sessions.json"))
@@ -526,6 +570,12 @@ func main() {
 			case <-t.C:
 				svc.GuardMic()
 			}
+		}
+	}()
+
+	go func() {
+		if err := applyHotkey(cfg.Hotkey); err != nil {
+			log.Warn("the keyboard shortcut could not be registered", "error", err.Error())
 		}
 	}()
 

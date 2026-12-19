@@ -146,6 +146,24 @@ The preview is shown by your browser, which asks for camera permission the first
 
 ## Dashboard address
 
-Run `pixyctl dashboard` once per browser. After that the browser stays signed in for a year, also when the service or the Mac restarts. If the service is stopped the page cannot load; start it with `pixyctl service start` (it starts by itself at login).
+Open `http://pixy.localhost:8377` in any browser on this Mac. There is no sign-in. If the service is stopped the page cannot load; start it with `pixyctl service start` (it starts by itself at login).
 
-`pixyctl dashboard` opens `http://pixy.localhost:8377`. Names ending in `.localhost` point at this Mac by themselves, so nothing on the system is changed. `http://127.0.0.1:8377` works too; a sign-in belongs to the address it was made on.
+`pixyctl dashboard` opens the same address. Names ending in `.localhost` point at this Mac by themselves, so nothing on the system is changed. `http://127.0.0.1:8377` works too.
+
+The dashboard answers this Mac only. It listens on `127.0.0.1`, so a phone or another computer on your network gets no answer, whatever your firewall is set to. Websites cannot reach it either. Anything running on this Mac itself, including another user account logged in on it, can open it.
+
+If another program already uses port 8377, the install script says so and names it. Choose another port with:
+
+```bash
+scripts/install.sh --port 8400
+```
+
+## Keyboard shortcut
+
+In Settings, click the "Keyboard shortcut" box and press the keys you want, for example Control+Option+Command+U, then Save settings. Pressing it anywhere on the Mac switches "Lens stays up" on or off, silently: raise the lens before you turn your camera on in a meeting, and press again to let it go down afterwards. It works in Automatic and Manual mode. macOS asks for no permission for this. If another app already uses the combination, saving says so; choose a different one.
+
+## Siri shortcuts
+
+The install script offers two shortcuts for Apple's Shortcuts app: "Camera up" (the lens rises and stays up) and "Camera down". macOS opens a window for each; press "Add Shortcut". Then, once, open Shortcuts > Settings > Advanced and switch on "Allow Running Scripts". After that say "Hey Siri, camera up", or run them from the menu bar or Spotlight.
+
+Skip them with `scripts/install.sh --no-shortcuts`; add them later with `pixyctl shortcuts install`. The Mac must be signed in to iCloud, because macOS signs each shortcut before it accepts it. In a meeting, prefer the keyboard shortcut: a spoken command is heard by the other people.

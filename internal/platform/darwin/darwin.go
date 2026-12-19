@@ -6,7 +6,7 @@ package darwin
 
 /*
 #cgo CFLAGS: -fobjc-arc -Wall
-#cgo LDFLAGS: -framework Foundation -framework IOKit -framework CoreMediaIO -framework CoreAudio
+#cgo LDFLAGS: -framework Foundation -framework IOKit -framework CoreMediaIO -framework CoreAudio -framework AppKit -framework Carbon
 #include "bridge.h"
 */
 import "C"
@@ -53,6 +53,7 @@ const (
 	AudioChanged
 	WillSleep
 	DidWake
+	HotkeyPressed
 )
 
 // PTZ is the gimbal position and limits in arc-seconds (3600 per degree).
@@ -194,3 +195,13 @@ func pixyGoEvent(kind C.int) {
 		fn(EventKind(kind))
 	}
 }
+
+// SetHotkey registers the keyboard shortcut, replacing the one before. A
+// negative code removes it. It waits for RunMain to be running.
+func SetHotkey(code, mods int) error {
+	return toErr(C.pixy_hotkey_set(C.int(code), C.int(mods)))
+}
+
+// RunMain runs the macOS event loop. It must be called on the main thread
+// and does not return.
+func RunMain() { C.pixy_run_main() }

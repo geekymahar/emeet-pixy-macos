@@ -262,6 +262,22 @@ Hardware tests on the installed service, driven with `pixyctl mode`. "hid" is th
 
 Not checked: whether the lens really rose during test 95 (nobody was watching; the conclusion comes from the mode reading), and the look of the pages in Safari or Firefox.
 
+## Session 12 (2026-12-19): no sign-in, this Mac only; port check; keyboard shortcut; Siri shortcuts
+
+Automated macOS tests on the installed service. No camera command was new in this session.
+
+| # | Test | Result |
+|---|---|---|
+| 102 | Dashboard without a cookie, from this Mac | `/` and `/settings` answer 200 at once; no sign-in page |
+| 103 | The same port on the Mac's two network addresses | connection refused on both (nothing listens there); the listener is `127.0.0.1:8377` only |
+| 104 | Wrong Host name; POST from another origin; POST with no session | 403 each; the mode did not change |
+| 105 | Install while another program holds the port (a test server started for this) | the script named the program and the `--port` option; the service ran without the dashboard |
+| 106 | Install with the port free | dashboard address printed; service stops and starts cleanly with the new event loop |
+| 107 | Keyboard shortcut recorded in the Settings page (key event sent by script inside the page) and saved | field showed ctrl+opt+cmd+U; "Settings saved"; no registration warning in the log |
+| 108 | `pixyctl shortcuts install` | two shortcut files built and signed by macOS; the Shortcuts app was opened with each |
+
+Not checked, and nobody but the owner can check them: pressing the keyboard shortcut (this session could not send key presses, so only the registration with macOS is confirmed, not that a press reaches the service); pressing "Add Shortcut" in the two windows; running a shortcut from the Shortcuts app or by Siri, which also needs "Allow Running Scripts" switched on; signing on a Mac that is not signed in to iCloud. The check that a request really comes from this Mac (`RemoteAddr`) is covered by the simulated test `TestOnlyThisMacIsAnswered` only: no request from another device can reach the listener to try it for real.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
@@ -277,3 +293,4 @@ Not checked: whether the lens really rose during test 95 (nobody was watching; t
 13. Lens down after an Automatic stream: stopping the camera's own tracking needs a write during the stream, which stopped the app's video in 3 of 5 runs (test 96). No way found to make the camera forget tracking between streams (test 97).
 12. The live preview in a real browser, and the looks and sliders seen in a picture (session 10).
 11. Whether the threshold of test 75 is the same on other units and firmware versions. The parked angle can be set from -76 to -65 in the settings file.
+14. The keyboard shortcut pressed for real, and the two Siri shortcuts run from the Shortcuts app and by voice (session 12).
