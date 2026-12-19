@@ -416,7 +416,7 @@ Real hardware, Manual and Automatic, one temporary position (removed afterwards,
 
 | # | Check | Result |
 |---|---|---|
-| 160 | Saved position Yogesh (pan 10), second position Test Wide (pan 20), Manual starts here set to Test Wide | Pass: the lens moved to pan 20 at once |
+| 160 | Saved position Desk (pan 10), second position Test Wide (pan 20), Manual starts here set to Test Wide | Pass: the lens moved to pan 20 at once |
 | 161 | Automatic, then Manual again | Pass: the lens went to pan 20, not to the saved position |
 | 162 | Manual starts here set to none | Pass: the lens went to the saved position (pan 10) |
 | 163 | Deleting the position that Manual starts at | Pass: the choice is cleared, Manual falls back to the saved position |
@@ -441,11 +441,11 @@ Not tested: a real hand gesture; the meters on a real picture (the values and th
 
 ## Session 23 (2026-12-19): one Save position button
 
-Real hardware in Manual mode, through the test browser. Yogesh is the owner's own saved position; it was moved and put back (pan 10, tilt -10). Temporary position "Temp Spot" removed afterwards.
+Real hardware in Manual mode, through the test browser. Desk is the tester's own saved position; it was moved and put back (pan 10, tilt -10). Temporary position "Temp Spot" removed afterwards.
 
 | # | Check | Result |
 |---|---|---|
-| 171 | Yogesh in use, arrow right, Save position | Pass: Yogesh updated to pan 15, no name asked, message shown |
+| 171 | Desk in use, arrow right, Save position | Pass: Desk updated to pan 15, no name asked, message shown |
 | 172 | No saved position in use: the name field is hidden, first click on Save position shows it and focuses it, Escape hides it, second time typed name and saved | Pass: Temp Spot saved and now in use |
 | 173 | A refresh of the page while the name field was open | Pass: it stayed open |
 | 174 | Choosing a saved position now moves the lens to that position, not to the Manual-start position | Code path changed and built; the page test and the unit rule pass; not tried with a separate Manual-start position on hardware |
