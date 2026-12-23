@@ -73,6 +73,16 @@ type control struct {
 	evMu   sync.Mutex
 	events []web.Event // newest first, in memory only
 
+	// Reading the camera takes a lock and a few hundred milliseconds, and
+	// the dashboard asks several times a second. Answers are therefore kept
+	// for a moment and shared; any command that changes something drops them.
+	snapMu sync.Mutex
+	snapAt time.Time
+	snap   *ipc.Status
+	picMu  sync.Mutex
+	picAt  time.Time
+	pic    []ipc.PictureControl
+
 	featMu   sync.Mutex
 	featAt   time.Time // when gesture and audio were last read
 	gesture  string
@@ -207,7 +217,34 @@ func (c *control) SetConfig(cfg config.Config) error {
 	return nil
 }
 
+// How long a camera reading is reused.
+const (
+	statusKeep  = 1 * time.Second
+	pictureKeep = 3 * time.Second
+)
+
+// forget drops the kept readings so that the next question reads the camera.
+func (c *control) forget() {
+	c.snapMu.Lock()
+	c.snapAt = time.Time{}
+	c.snapMu.Unlock()
+	c.picMu.Lock()
+	c.picAt = time.Time{}
+	c.picMu.Unlock()
+}
+
 func (c *control) handle(req ipc.Request) ipc.Response {
+	switch req.Cmd {
+	case ipc.CmdStatus, ipc.CmdPicture, ipc.CmdDashboard:
+		return c.dispatch(req)
+	}
+	c.forget() // a command may change what the camera shows
+	resp := c.dispatch(req)
+	c.forget() // and again afterwards, for readings made during the command
+	return resp
+}
+
+func (c *control) dispatch(req ipc.Request) ipc.Response {
 	needOn := func() (bool, *ipc.Response) {
 		if req.On == nil {
 			return false, &ipc.Response{Error: "this command needs on or off"}
@@ -398,11 +435,11 @@ func (c *control) handle(req ipc.Request) ipc.Response {
 			if cur, kept := c.keptPicture(req.Arg, int32(*req.Value)); kept {
 				cfg.Picture.Manual = before
 				c.svc.UpdateConfig(cfg)
-				return ipc.Response{Error: fmt.Sprintf("the camera accepted the command but kept %s at %d. It may only change this while an app shows the picture", req.Arg, cur), Picture: c.picture()}
+				return ipc.Response{Error: fmt.Sprintf("the camera accepted the command but kept %s at %d. It may only change this while an app shows the picture", req.Arg, cur), Picture: c.pictureNow()}
 			}
 		}
 		resp := c.save(cfg)
-		resp.Picture = c.picture()
+		resp.Picture = c.pictureNow()
 		return resp
 	case ipc.CmdStayUp:
 		on, bad := needOn()
@@ -772,7 +809,27 @@ func (c *control) setMode(mode string) ipc.Response {
 	return c.save(c.svc.Config())
 }
 
+// picture answers from a reading at most pictureKeep old.
 func (c *control) picture() []ipc.PictureControl {
+	c.picMu.Lock()
+	defer c.picMu.Unlock()
+	if c.pic != nil && time.Since(c.picAt) < pictureKeep {
+		return append([]ipc.PictureControl(nil), c.pic...)
+	}
+	c.pic = c.readPicture()
+	c.picAt = time.Now()
+	return append([]ipc.PictureControl(nil), c.pic...)
+}
+
+// pictureNow reads the camera again, for the answer to a change.
+func (c *control) pictureNow() []ipc.PictureControl {
+	c.picMu.Lock()
+	c.picAt = time.Time{}
+	c.picMu.Unlock()
+	return c.picture()
+}
+
+func (c *control) readPicture() []ipc.PictureControl {
 	manual := c.svc.Config().Picture.Manual
 	var out []ipc.PictureControl
 	for _, r := range c.svc.PictureStatus() {
@@ -809,7 +866,20 @@ func (c *control) save(cfg config.Config) ipc.Response {
 	return ipc.Response{OK: true}
 }
 
+// status answers from a reading at most statusKeep old. Callers that arrive
+// together wait for one reading instead of each making their own.
 func (c *control) status() *ipc.Status {
+	c.snapMu.Lock()
+	defer c.snapMu.Unlock()
+	if c.snap == nil || time.Since(c.snapAt) >= statusKeep {
+		c.snap = c.readStatus()
+		c.snapAt = time.Now()
+	}
+	cp := *c.snap
+	return &cp
+}
+
+func (c *control) readStatus() *ipc.Status {
 	st := c.svc.Status()
 	cfg := c.svc.Config()
 	out := &ipc.Status{

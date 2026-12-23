@@ -466,6 +466,17 @@ Real hardware, Manual mode, through the test browser with simulated pointer pres
 
 Not tested: a real mouse or finger hold (the presses were simulated events); whether 8 degrees a second feels smooth to the owner; touch screens; the 1 degree step on the end stops.
 
+## Session 25 (2026-12-23): slow dashboard and menu bar
+
+Automated macOS timing on the installed service, real camera in hardware Privacy Mode. No new camera command was sent. The cause: every dashboard page, every 2 second poll and every menu action read the camera again, and all reads wait for one lock.
+
+| # | Check | Result |
+|---|---|---|
+| 180 | Before the change: one page, four pages at once, `/status.json`, `pixyctl picture` | 0.6 to 1.1 s; 2.4 to 2.5 s each; 0.13 s; 1.5 s |
+| 181 | After the change (status kept 1 s, picture readings 3 s, both dropped by any command that changes something): the same checks | First request after the pause 0.3 to 0.8 s; then 5 ms for a page, 20 to 40 ms for four at once, 1 to 2 ms for `/status.json`, 0 s for a second `pixyctl picture` |
+
+Not tested: the menu bar menu opened by hand (it was not timed); a held arrow and a mode change after the change, on the page; a slow reading when the camera is in use by an app.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
