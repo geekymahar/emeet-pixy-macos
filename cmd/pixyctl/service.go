@@ -46,7 +46,10 @@ func xmlText(s string) string {
 //   - KeepAlive/SuccessfulExit=false restarts it after a crash but not after
 //     a clean stop.
 //   - ThrottleInterval stops a failing service from restarting in a tight loop.
-//   - ProcessType Background and LowPriorityIO keep it out of the way.
+//   - ProcessType Interactive: the service owns the menu bar icon, and a
+//     Background process can wait seconds for CPU time when the Mac is busy,
+//     which made the menu slow to open. It is idle almost all the time, so
+//     the higher priority costs nothing.
 func agentPlist(pixyd, logFile string) string {
 	return `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -70,9 +73,7 @@ func agentPlist(pixyd, logFile string) string {
 	<key>ThrottleInterval</key>
 	<integer>30</integer>
 	<key>ProcessType</key>
-	<string>Background</string>
-	<key>LowPriorityIO</key>
-	<true/>
+	<string>Interactive</string>
 </dict>
 </plist>
 `

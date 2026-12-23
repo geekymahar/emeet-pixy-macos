@@ -26,7 +26,7 @@ func TestAgentPlistIsWellFormedAndUnprivileged(t *testing.T) {
 		}
 	}
 	joined := strings.Join(text, "\n")
-	for _, want := range []string{agentLabel, "/Applications/A & B/<pixyd>", "-log-file", "/tmp/logs/pixyd.log", "RunAtLoad", "SuccessfulExit", "Background"} {
+	for _, want := range []string{agentLabel, "/Applications/A & B/<pixyd>", "-log-file", "/tmp/logs/pixyd.log", "RunAtLoad", "SuccessfulExit", "Interactive"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("plist lacks %q", want)
 		}
