@@ -477,6 +477,17 @@ Automated macOS timing on the installed service, real camera in hardware Privacy
 
 Not tested: the menu bar menu opened by hand (it was not timed); a held arrow and a mode change after the change, on the page; a slow reading when the camera is in use by an app.
 
+## Session 26 (2026-12-23): menu bar slow to open
+
+Automated macOS timing on the installed service. The LaunchAgent had `ProcessType` Background and `LowPriorityIO`, which put the service at the lowest scheduling priority (priority 4 in `ps`). The change makes it Interactive (priority 37).
+
+| # | Check | Result |
+|---|---|---|
+| 182 | `/status.json` six times with every CPU core busy, old setting (Background applied to the running process with `taskpolicy -b`) | 0.2, 0.001, 1.4, 1.1, 3.2, 0.07 s |
+| 183 | The same with the new setting | 0.002 to 0.056 s |
+
+Not tested: the menu opened by a real click (the accessibility timing of a press was not usable: it took about 1.5 s on every press for reasons outside the service, and the service's main thread showed no work of its own while the menu opened); other Macs.
+
 ## Still open
 
 1. Visual confirmation that the lens returns to the same framing after a wake (the parked position itself is confirmed).
